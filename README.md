@@ -164,9 +164,14 @@ Outputs include:
   --y-center 4950 --x-center 6150 --crop-half 260 --z-half 24
 ```
 
-### Colab / Kaggle GPU Spiral-Fit Notebook
+### Colab / Kaggle GPU Spiral-Fit A/B Benchmark
 
-To benchmark full 3D `fit_spiral.py` optimization directly using `windcert`-certified stores vs raw `M0` / official stores on a free T4/L4 GPU, open [`notebooks/fit_spiral_windcert_benchmark.ipynb`](notebooks/fit_spiral_windcert_benchmark.ipynb).
+To benchmark full 3D `ScrollPrize/villa` `fit_spiral.py` optimization on an A100/L4/T4 GPU across three controlled arms on held-out `PHercParis4` (`z ∈ [15000, 16000)`, evaluated against `41` held-out human GT chains via `scripts/eval_villa_checkpoint.py`):
+- **`arm_a_official_raw`:** Official S3 `PHercParis4` `winding_inference` (raw neural rays)
+- **`arm_b_official_windcert`:** Official store certified by `windcert.certify_store certify`
+- **`arm_c_pure_windcert`:** Zero-GPU-training constraints generated directly from `surface_m7` + `lasagna`
+
+Open [`notebooks/fit_spiral_windcert_benchmark.ipynb`](notebooks/fit_spiral_windcert_benchmark.ipynb) and run top-to-bottom after setting `WINDCERT_REPO_URL`.
 
 ---
 
@@ -179,9 +184,10 @@ windcert/
 ├── SPEC.md                         # Contract specification (lasagna, M0-M3, winding_inference_crossings v1 schema)
 ├── SUBMISSION.md                   # Ready-to-paste December 2026 Monthly Progress Prize brief
 ├── notebooks/
-│   └── fit_spiral_windcert_benchmark.ipynb  # Colab/Kaggle GPU full spiral-fit benchmark
+│   └── fit_spiral_windcert_benchmark.ipynb  # Colab/Kaggle A100 3-arm Villa fit_spiral.py A/B notebook
 ├── scripts/
-│   └── calibrate_paris4.py         # Downloads PHercParis4 GT & freezes Z split (z=10648.7)
+│   ├── calibrate_paris4.py         # Downloads PHercParis4 GT & freezes Z split (z=10648.7)
+│   └── eval_villa_checkpoint.py    # Evaluates & compares Villa checkpoints on held-out GT chains
 ├── src/windcert/
 │   ├── scrolls.py                  # Scroll registry (PHercParis4, PHerc0125, PHerc0332, PHerc0800)
 │   ├── io.py                       # DiskCachedS3Store, native-scale SlabData samplers, decoders
@@ -197,6 +203,7 @@ windcert/
 │   ├── test_synthetic_holonomy.py
 │   ├── test_export_contract.py
 │   ├── test_cli_smoke.py
-│   └── test_certify_store.py
+│   ├── test_certify_store.py
+│   └── test_eval_villa_checkpoint.py
 └── docs/figures/                   # Verified comparison, official audit, and raw-CT fiber PNGs
 ```
