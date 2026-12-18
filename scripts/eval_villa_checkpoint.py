@@ -236,7 +236,7 @@ def compare_arm_reports(
     out_json: str | Path,
     out_figure: str | Path,
 ) -> dict[str, Any]:
-    """Build a multi-arm comparison JSON, print a Markdown summary table, and save a 2-panel PNG."""
+    """Build a multi-arm comparison JSON, print a Markdown summary table, and save a publication-grade 3-panel PNG."""
     if not reports:
         raise ValueError("compare_arm_reports requires at least one report")
 
@@ -269,66 +269,144 @@ def compare_arm_reports(
     merged = {"arms": rows}
     out_json_path.write_text(json.dumps(merged, indent=2) + "\n")
 
-    fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), dpi=160)
-    names = [r["arm_name"] for r in reports]
-    x = np.arange(len(names))
-    w = 0.28
+    display_map = {
+        "arm_a_official_raw": "Official Raw\n(100% Z)",
+        "arm_b_official_windcert": "Official + WindCert\n(11 Z-bands)",
+        "arm_c_pure_windcert": "Pure WindCert\n(11 Z-slices)",
+    }
+    legend_map = {
+        "arm_a_official_raw": "Official Raw (100% Z)",
+        "arm_b_official_windcert": "Official + WindCert (11 bands)",
+        "arm_c_pure_windcert": "Pure WindCert (11 slices)",
+    }
+    line_colors = {
+        "arm_a_official_raw": "#4B5563",
+        "arm_b_official_windcert": "#0072B2",
+        "arm_c_pure_windcert": "#009E73",
+    }
+    fallback_colors = ["#4B5563", "#0072B2", "#009E73", "#D55E00", "#CC79A7"]
 
-    dw1_mae = [r["dw1"]["mae"] for r in reports]
-    dwm_mae = [r["dw2_10"]["mae"] for r in reports]
-    dwm_acc = [r["dw2_10"]["within_025"] * 100.0 for r in reports]
+    labels = [display_map.get(r["arm_name"], r["arm_name"]) for r in reports]
+    x = np.arange(len(labels))
+    w = 0.34
 
+    def _style_ax(ax: plt.Axes) -> None:
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+        ax.spines["left"].set_color("#374151")
+        ax.spines["bottom"].set_color("#374151")
+        ax.grid(axis="y", color="#E5E7EB", linewidth=0.8, zorder=0)
+        ax.set_axisbelow(True)
+        ax.tick_params(axis="both", labelsize=9, colors="#1F2937")
+
+    fig, axes = plt.subplots(1, 3, figsize=(15.6, 5.1), dpi=220, facecolor="white")
+
+    # Panel (a): Internal Villa supervision consistency (fallback to p50/p95 if metrics missing)
     ax0 = axes[0]
-    ax0.bar(x - w / 2, dw1_mae, width=w, label="dw=1 MAE (wraps)", color="#2563eb")
-    ax0.bar(x + w / 2, dwm_mae, width=w, label="dw in [2,10] MAE (wraps)", color="#059669")
+    _style_ax(ax0)
+    has_internal = all(
+        "dense_spacing_winding_model_relative_residual_abs_mean" in (r.get("final_train_metrics") or {})
+        and "dense_spacing_winding_model_density_residual_abs_mean" in (r.get("final_train_metrics") or {})
+        for r in reports
+    )
+    if has_internal:
+        rel_res = [float(r["final_train_metrics"]["dense_spacing_winding_model_relative_residual_abs_mean"]) for r in reports]
+        dens_res = [float(r["final_train_metrics"]["dense_spacing_winding_model_density_residual_abs_mean"]) for r in reports]
+        rel_val = [float(r["final_train_metrics"].get("dense_spacing_winding_model_relative_valid_fraction", 0.0)) * 100.0 for r in reports]
+        b1 = ax0.bar(x - w / 2, rel_res, width=w, color="#0072B2", edgecolor="white", linewidth=0.6, label="Relative-pair residual", zorder=3)
+        b2 = ax0.bar(x + w / 2, dens_res, width=w, color="#56B4E9", edgecolor="white", linewidth=0.6, label="Density-pair residual", zorder=3)
+        ymax0 = max(max(rel_res), max(dens_res), 1e-3)
+        ax0.set_ylim(0.0, ymax0 * 1.42)
+        for bar, val in zip(b1, rel_res):
+            ax0.text(bar.get_x() + bar.get_width() / 2, val + ymax0 * 0.025, f"{val:.3f}", ha="center", va="bottom", fontsize=8.2, color="#111827")
+        for bar, val in zip(b2, dens_res):
+            ax0.text(bar.get_x() + bar.get_width() / 2, val + ymax0 * 0.025, f"{val:.3f}", ha="center", va="bottom", fontsize=8.2, color="#111827")
+        for i, vfrac in enumerate(rel_val):
+            top_pair = max(rel_res[i], dens_res[i])
+            ax0.text(x[i], top_pair + ymax0 * 0.12, f"Valid: {vfrac:.1f}%", ha="center", va="bottom", fontsize=8.0, fontweight="bold", color="#0F766E")
+        ax0.set_ylabel("Mean |residual| (wraps, lower is better)", fontsize=9.5, color="#111827")
+        ax0.set_title("(a) Villa Internal Residual (iter 4000)", fontsize=11, fontweight="bold", pad=22, color="#111827")
+    else:
+        p50s = [float(r["all_pairs"]["p50"]) for r in reports]
+        p95s = [float(r["all_pairs"]["p95"]) for r in reports]
+        b1 = ax0.bar(x - w / 2, p50s, width=w, color="#0072B2", edgecolor="white", linewidth=0.6, label="All pairs p50", zorder=3)
+        b2 = ax0.bar(x + w / 2, p95s, width=w, color="#D55E00", edgecolor="white", linewidth=0.6, label="All pairs p95", zorder=3)
+        ymax0 = max(max(p50s), max(p95s), 1e-3)
+        ax0.set_ylim(0.0, ymax0 * 1.32)
+        for bar, val in list(zip(b1, p50s)) + list(zip(b2, p95s)):
+            ax0.text(bar.get_x() + bar.get_width() / 2, val + ymax0 * 0.025, f"{val:.2f}", ha="center", va="bottom", fontsize=8.2, color="#111827")
+        ax0.set_ylabel("Error Quantiles (wraps)", fontsize=9.5, color="#111827")
+        ax0.set_title("(a) Held-Out Error p50 vs p95", fontsize=11, fontweight="bold", pad=22, color="#111827")
     ax0.set_xticks(x)
-    ax0.set_xticklabels(names, rotation=12, ha="right")
-    ax0.set_ylabel("Held-Out Error (wraps, lower is better)")
-    ax0.set_title("Held-Out PHercParis4 GT Error by Supervision Arm")
-    ax0.grid(axis="y", alpha=0.25)
-    ax0.legend(loc="upper right", fontsize=8)
-    for i, val in enumerate(dwm_acc):
-        ax0.text(
-            x[i] + w / 2,
-            dwm_mae[i] + 0.01,
-            f"<=0.25w:\n{val:.1f}%",
+    ax0.set_xticklabels(labels, fontsize=8.5)
+    ax0.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, frameon=False, fontsize=8.2)
+
+    # Panel (b): Training loss trajectory on log scale (shows converged separation cleanly)
+    ax1 = axes[1]
+    _style_ax(ax1)
+    ax1.grid(axis="x", color="#F3F4F6", linewidth=0.6, zorder=0)
+    has_curves = False
+    for idx, r in enumerate(reports):
+        hist = r.get("metrics_history") or []
+        iters = [int(item.get("iteration", j)) for j, item in enumerate(hist) if "total_loss" in item.get("metrics", {})]
+        losses = [float(item["metrics"]["total_loss"]) for item in hist if "total_loss" in item.get("metrics", {})]
+        if iters and all(v > 0 for v in losses):
+            has_curves = True
+            col = line_colors.get(r["arm_name"], fallback_colors[idx % len(fallback_colors)])
+            base_lbl = legend_map.get(r["arm_name"], r["arm_name"])
+            ax1.plot(iters, losses, linewidth=2.1, color=col, label=f"{base_lbl} (final {losses[-1]:.2f})", zorder=3)
+    if has_curves:
+        ax1.set_yscale("log")
+        ax1.set_xlabel("Iteration", fontsize=9.5, color="#111827")
+        ax1.set_ylabel("Total loss (log scale)", fontsize=9.5, color="#111827")
+        ax1.set_title("(b) fit_spiral.py Training Loss", fontsize=11, fontweight="bold", pad=22, color="#111827")
+        ax1.legend(loc="upper right", frameon=True, facecolor="white", edgecolor="#E5E7EB", fontsize=8.0)
+    else:
+        ax1.text(0.5, 0.5, "No training loss history", ha="center", va="center", transform=ax1.transAxes, fontsize=9, color="#6B7280")
+        ax1.set_title("(b) fit_spiral.py Training Loss", fontsize=11, fontweight="bold", pad=22, color="#111827")
+
+    # Panel (c): Held-out PHercParis4 GT error (dw=1 and dw in [2,10])
+    ax2 = axes[2]
+    _style_ax(ax2)
+    dw1_mae = [float(r["dw1"]["mae"]) for r in reports]
+    dwm_mae = [float(r["dw2_10"]["mae"]) for r in reports]
+    b1 = ax2.bar(x - w / 2, dw1_mae, width=w, color="#0072B2", edgecolor="white", linewidth=0.6, label="dw = 1 MAE", zorder=3)
+    b2 = ax2.bar(x + w / 2, dwm_mae, width=w, color="#009E73", edgecolor="white", linewidth=0.6, label="dw in [2, 10] MAE", zorder=3)
+    ymax2 = max(max(dw1_mae), max(dwm_mae), 1e-3)
+    ax2.set_ylim(0.0, ymax2 * 1.32)
+    for bar, val in list(zip(b1, dw1_mae)) + list(zip(b2, dwm_mae)):
+        ax2.text(bar.get_x() + bar.get_width() / 2, val + ymax2 * 0.025, f"{val:.3f}", ha="center", va="bottom", fontsize=8.2, color="#111827")
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(labels, fontsize=8.5)
+    ax2.set_ylabel("Held-out MAE (wraps, lower is better)", fontsize=9.5, color="#111827")
+    ax2.set_title("(c) Held-Out PHercParis4 GT Error", fontsize=11, fontweight="bold", pad=22, color="#111827")
+    ax2.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=2, frameon=False, fontsize=8.2)
+
+    fig.suptitle(
+        "Official ScrollPrize/villa fit_spiral.py A100 Benchmark (PHercParis4, z = [15000, 16000), 4000 steps)",
+        fontsize=12.5,
+        fontweight="bold",
+        y=0.99,
+        color="#111827",
+    )
+    if all(r["arm_name"] in display_map for r in reports):
+        fig.text(
+            0.5,
+            0.012,
+            "Note: In this bounded Colab run, WindCert arms sampled 11 thin Z-bands (z_stride = 100) vs 108,348 full-Z rays in Official Raw, leaving 100-slice blind gaps over major held-out GT chains (z = 15333.6, 15376.2).",
             ha="center",
             va="bottom",
-            fontsize=7.5,
-            color="#065f46",
+            fontsize=8.2,
+            style="italic",
+            color="#4B5563",
         )
-
-    ax1 = axes[1]
-    has_curves = False
-    for r in reports:
-        hist = r.get("metrics_history") or []
-        iters = [int(item.get("iteration", idx)) for idx, item in enumerate(hist) if "total_loss" in item.get("metrics", {})]
-        losses = [float(item["metrics"]["total_loss"]) for item in hist if "total_loss" in item.get("metrics", {})]
-        if iters:
-            has_curves = True
-            ax1.plot(iters, losses, linewidth=1.8, label=r["arm_name"])
-    if has_curves:
-        ax1.set_xlabel("Iteration")
-        ax1.set_ylabel("total_loss")
-        ax1.set_title("fit_spiral.py Training Loss Trajectory")
-        ax1.grid(alpha=0.25)
-        ax1.legend(fontsize=8)
+        fig.subplots_adjust(left=0.055, right=0.985, bottom=0.17, top=0.80, wspace=0.25)
     else:
-        p50s = [r["all_pairs"]["p50"] for r in reports]
-        p95s = [r["all_pairs"]["p95"] for r in reports]
-        ax1.bar(x - w / 2, p50s, width=w, label="All pairs p50", color="#7c3aed")
-        ax1.bar(x + w / 2, p95s, width=w, label="All pairs p95", color="#dc2626")
-        ax1.set_xticks(x)
-        ax1.set_xticklabels(names, rotation=12, ha="right")
-        ax1.set_ylabel("Error Quantiles (wraps)")
-        ax1.set_title("Held-Out Error p50 vs p95")
-        ax1.grid(axis="y", alpha=0.25)
-        ax1.legend(fontsize=8)
+        fig.subplots_adjust(left=0.055, right=0.985, bottom=0.14, top=0.80, wspace=0.25)
 
-    fig.tight_layout()
     fig_path = Path(out_figure)
     fig_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(fig_path)
+    fig.savefig(fig_path, dpi=220, facecolor="white", bbox_inches="tight", pad_inches=0.18)
     plt.close(fig)
     return merged
 
