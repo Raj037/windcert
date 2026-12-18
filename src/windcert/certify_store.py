@@ -600,6 +600,9 @@ def main() -> None:
     p_cert.add_argument("--store", required=True)
     p_cert.add_argument("--z-min", type=int, required=True)
     p_cert.add_argument("--z-max", type=int, required=True)
+    p_cert.add_argument("--z-chunk", type=int, default=32, help="Max Z thickness per slab read (prevents OOM on wide Z ranges)")
+    p_cert.add_argument("--max-z-span", type=float, default=48.0, help="Skip rays spanning more than this many Z slices (<=0 disables)")
+    p_cert.add_argument("--max-rays-per-chunk", type=int, default=0, help="Deterministically cap rays certified per Z chunk (0 = no cap)")
     p_cert.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -617,37 +620,66 @@ def main() -> None:
         last_idx = np.maximum(first_idx, store.crossing_offsets[1:] - 1)
         z0s = store.origin_zyx[:, 0] + store.crossing_t[first_idx] * store.step_zyx[:, 0]
         z1s = store.origin_zyx[:, 0] + store.crossing_t[last_idx] * store.step_zyx[:, 0]
-        sel = np.flatnonzero((np.maximum(z0s, z1s) >= args.z_min) & (np.minimum(z0s, z1s) <= args.z_max))
-        if len(sel) == 0:
-            raise RuntimeError("No rays overlap requested z-range")
-        pts_all = np.concatenate(
-            [
-                store.origin_zyx[sel] + store.crossing_t[first_idx[sel], None] * store.step_zyx[sel],
-                store.origin_zyx[sel] + store.crossing_t[last_idx[sel], None] * store.step_zyx[sel],
-            ],
-            axis=0,
-        )
-        slab = reader.read_slab(
-            args.z_min - 4,
-            args.z_max + 5,
-            int(np.floor(pts_all[:, 1].min())) - 24,
-            int(np.ceil(pts_all[:, 1].max())) + 25,
-            int(np.floor(pts_all[:, 2].min())) - 24,
-            int(np.ceil(pts_all[:, 2].max())) + 25,
-        )
+        z_mids = 0.5 * (z0s + z1s)
+        z_spans = np.abs(z1s - z0s)
+        elig_mask = (z_mids >= args.z_min) & (z_mids <= args.z_max)
+        if args.max_z_span > 0:
+            elig_mask &= z_spans <= float(args.max_z_span)
+        sel_all = np.flatnonzero(elig_mask)
+        if len(sel_all) == 0:
+            raise RuntimeError("No rays match requested z-range and z-span filter")
+
+        z_chunk = max(1, int(args.z_chunk))
         segs: list[CertifiedSegment] = []
-        for r_id in sel:
-            a, b = int(store.crossing_offsets[r_id]), int(store.crossing_offsets[r_id + 1])
-            c_segs, _ = certify_external_ray_in_slab(
-                slab,
-                store.origin_zyx[r_id],
-                store.step_zyx[r_id],
-                store.crossing_t[a:b],
-                store.crossing_level[a:b],
-                ray_id=int(r_id),
-                orient_sign=float(orient[r_id]),
+        chunk_edges = list(range(int(args.z_min), int(args.z_max) + 1, z_chunk))
+        print(
+            f"Certifying {len(sel_all)} eligible rays across z=[{args.z_min}, {args.z_max}] in {len(chunk_edges)} chunk(s)...",
+            flush=True,
+        )
+        for ci, zc0 in enumerate(chunk_edges):
+            zc1 = min(zc0 + z_chunk, int(args.z_max) + 1)
+            chunk_rays = sel_all[(z_mids[sel_all] >= zc0) & (z_mids[sel_all] < zc1)]
+            if len(chunk_rays) == 0:
+                continue
+            if args.max_rays_per_chunk > 0 and len(chunk_rays) > args.max_rays_per_chunk:
+                picks = np.linspace(0, len(chunk_rays) - 1, int(args.max_rays_per_chunk), dtype=int)
+                chunk_rays = chunk_rays[picks]
+
+            pts_all = np.concatenate(
+                [
+                    store.origin_zyx[chunk_rays] + store.crossing_t[first_idx[chunk_rays], None] * store.step_zyx[chunk_rays],
+                    store.origin_zyx[chunk_rays] + store.crossing_t[last_idx[chunk_rays], None] * store.step_zyx[chunk_rays],
+                ],
+                axis=0,
             )
-            segs.extend(c_segs)
+            z_lo = int(np.floor(pts_all[:, 0].min())) - 6
+            z_hi = int(np.ceil(pts_all[:, 0].max())) + 7
+            slab = reader.read_slab(
+                z_lo,
+                z_hi,
+                int(np.floor(pts_all[:, 1].min())) - 24,
+                int(np.ceil(pts_all[:, 1].max())) + 25,
+                int(np.floor(pts_all[:, 2].min())) - 24,
+                int(np.ceil(pts_all[:, 2].max())) + 25,
+            )
+            for r_id in chunk_rays:
+                a, b = int(store.crossing_offsets[r_id]), int(store.crossing_offsets[r_id + 1])
+                c_segs, _ = certify_external_ray_in_slab(
+                    slab,
+                    store.origin_zyx[r_id],
+                    store.step_zyx[r_id],
+                    store.crossing_t[a:b],
+                    store.crossing_level[a:b],
+                    ray_id=int(r_id),
+                    orient_sign=float(orient[r_id]),
+                )
+                segs.extend(c_segs)
+            del slab
+            print(
+                f"  chunk {ci + 1}/{len(chunk_edges)} z=[{zc0},{zc1}): rays={len(chunk_rays)} total_segs={len(segs)}",
+                flush=True,
+            )
+
         out_root = Path(args.out)
         wic_dir = export_winding_inference_crossings(segs, out_root / "winding_inference_crossings", coordinate_scale_to_base=1.0)
         export_relative_windings_json(segs, out_root / "relative_windings.json", coordinate_scale=1.0)
