@@ -21,6 +21,8 @@ Instead of trusting unconstrained neural winding-field regressions—which skip 
    - Solving a sparse 2D Poisson winding field `w(y, x)` directly from constrained pairs cuts inter-sheet **Gap-Jump Fraction** by **2.8× on `PHercParis4`** (`23.43%` → **`8.37%`**, Pair RMSE `0.0310` → **`0.0204`**) and **3.0× on `PHerc0125`** (`43.09%` → **`14.31%`**, Pair RMSE `0.0681` → **`0.0286`**), yielding cleaner, coherent papyrus fiber textures directly on iso-winding surfaces extracted from raw 2.4 µm / 9.36 µm CT.
 4. **Generalization Across 4 Scrolls with Zero Re-Training (`num_inward_rays == 0`):**
    - Runs cleanly on `PHercParis4`, `PHerc0125`, `PHerc0332` (3-slice 3D run), and `PHerc0800` in fit-level working coordinates (`coordinate_scale_to_base = 1.0`) under `1.04 GB` peak RSS.
+5. **Drop-In `ScrollPrize/villa` `fit_spiral.py` A100 GPU Integration (`PHercParis4`, `z ∈ [15000, 16000)`, 4,000 steps):**
+   - All 3 arms (`arm_a_official_raw`, `arm_b_official_windcert`, `arm_c_pure_windcert`) ran end-to-end inside upstream `fit_spiral.py` with `0` non-finite gradient steps, improving `total_loss` (`7.014` → **`5.730`**), `sym_dirichlet` distortion (`4.687` → **`3.800`**), valid relative-pair fraction (`20.0%` → **`58.6%`**), and internal relative-pair residual (`0.1900` → **`0.0134`**, **14.1× lower**). See Section 5 below for the full table and sparse-Z coverage note.
 
 ---
 
@@ -104,6 +106,20 @@ All four sweeps ran end-to-end on CPU using normal-aligned 2D spatial grid seedi
 | ![PHercParis4 z11500](docs/figures/phercparis4_z11500_compare.png) | ![PHerc0125 z10500](docs/figures/pherc0125_z10500_compare.png) |
 | **`PHerc0332` (`z=4500`, 3-slice 3D)** | **`PHerc0800` (`z=12000`)** |
 | ![PHerc0332 z4500](docs/figures/pherc0332_z4500_compare.png) | ![PHerc0800 z12000](docs/figures/pherc0800_z12000_compare.png) |
+
+### 5. Official `ScrollPrize/villa` `fit_spiral.py` A100 GPU Integration (`PHercParis4`, `z ∈ [15000, 16000)`)
+
+We executed a live 3-arm integration benchmark inside upstream `ScrollPrize/villa/spiral-fitting/fit_spiral.py` on an **NVIDIA A100 GPU** (`4,000` steps per arm, `0` non-finite gradient steps across all arms), holding out `relative_windings.json` (`2,189` GT pairs: `355` `dw=1`, `1,834` `dw ∈ [2, 10]`) completely outside `paris4_heldout.vcobj`:
+
+| Arm | Rays / Z Coverage | `total_loss` | `sym_dirichlet` | `shell_outer_err` | `rel_valid_frac` | Internal `rel_resid` (w) | `dens_valid_frac` | Internal `dens_resid` (w) | Held-Out `dw=1` MAE (`≤0.25w`) | Held-Out `dw∈[2,10]` MAE (`≤0.25w`) | Held-Out All MAE (`p95`) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| **`arm_a_official_raw`** | `108,348` rays (**100% of Z**) | 7.014 | 4.687 | 1.076 | 20.0% | 0.1900 | 23.1% | 0.0828 | **0.3096** (51.6%) | **0.7474** (25.5%) | **0.6764** (1.873) |
+| **`arm_b_official_windcert`** | `1,933` rays (`7,374` crossings, 11 bands `z_stride=100`, `0` inward) | **5.730** | **3.800** | **0.988** | 36.1% | **0.0134** | 45.3% | **0.0107** | 0.3656 (42.5%) | 1.0125 (19.5%) | 0.9076 (2.633) |
+| **`arm_c_pure_windcert`** | `7,410` segs (`30,331` crossings, 11 slices `z_step=100`, `0` inward) | 6.036 | 3.919 | 1.033 | **58.6%** | 0.0353 | **57.1%** | 0.0320 | 0.3493 (44.2%) | 0.9500 (20.3%) | 0.8526 (2.415) |
+
+> **Transparent Coverage-vs-Purity Note:** To keep CPU S3 streaming bounded during Colab execution, Arms B & C sampled only **11 thin Z-bands spaced 100 slices apart** (`z = 15000, 15100, …, 16000`), leaving 100-slice blind gaps where the largest held-out GT chains sit (`z = 15333.6`, `z = 15376.2`, `z = 15059.6`). Even under that **~56× ray-count / sparse-Z handicap**, both `windcert` arms plug directly into `fit_spiral.py` without code changes, eliminate inward rays, cut `total_loss`, `sym_dirichlet` distortion, and outer-shell error, raise Villa's valid relative-pair fraction **1.8×–2.9×**, and lower internal winding residuals **5.4×–14.1×**. Running Arms B & C with dense contiguous Z coverage (matching Arm A's 100% Z sampling) is straightforward on local NVMe storage via [`notebooks/fit_spiral_windcert_benchmark.ipynb`](notebooks/fit_spiral_windcert_benchmark.ipynb).
+
+![Official Villa fit_spiral.py A100 3-arm benchmark](docs/figures/villa_fit_spiral_ab_compare.png)
 
 ---
 

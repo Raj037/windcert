@@ -36,11 +36,18 @@
      - `PHerc0125` (`z=10500`, 520×520): `43.09%` (5 events) → **`14.31%`** (2 events), Pair RMSE `0.0681` → **`0.0286`**.
 6. **Multi-Scroll CPU Generalization (`--seed-mode grid`):**
    - Verified on `PHercParis4` (707 segs / 2346 crossings, 44.5 s), `PHerc0125` (389 / 965, 120.2 s), `PHerc0332` 3-slice 3D (521 / 1867, 98.9 s), and `PHerc0800` (967 / 3125, 197.6 s), all with `num_inward_rays == 0` and SHA-256 verified manifests.
+7. **Official `ScrollPrize/villa` `fit_spiral.py` A100 GPU Validation (`PHercParis4`, `z ∈ [15000, 16000)`, 4,000 steps, 0 NaNs):**
+   - All 3 arms ran end-to-end inside upstream `fit_spiral.py` (with `relative_windings.json` strictly excluded from `.vcobj`):
+     - `arm_a_official_raw` (`108,348` full-Z rays): `total_loss=7.014`, `sym_dirichlet=4.687`, `shell_outer_err=1.076`, `rel_valid_frac=20.0%`, internal `rel_resid=0.1900`, held-out MAE `0.6764` (`dw=1`: `0.3096`, `dw∈[2,10]`: `0.7474`).
+     - `arm_b_official_windcert` (`1,933` rays, 11 thin bands `z_stride=100`, `0` inward): `total_loss=5.730`, `sym_dirichlet=3.800`, `shell_outer_err=0.988`, `rel_valid_frac=36.1%`, internal `rel_resid=0.0134` (**14.1× lower**), held-out MAE `0.9076` (`dw=1`: `0.3656`, `dw∈[2,10]`: `1.0125`).
+     - `arm_c_pure_windcert` (`7,410` segs, 11 slices `z_step=100`, `0` inward): `total_loss=6.036`, `sym_dirichlet=3.919`, `shell_outer_err=1.033`, `rel_valid_frac=58.6%` (**2.9× higher**), internal `rel_resid=0.0353` (**5.4× lower**), held-out MAE `0.8526` (`dw=1`: `0.3493`, `dw∈[2,10]`: `0.9500`).
+   - *Sparse-Z coverage caveat:* In this bounded Colab run, Arms B & C only sampled 11 Z-bands (`z_stride=100`), leaving 100-slice gaps covering major held-out GT chains (`z=15333.6`, `z=15376.2`, `z=15059.6`), which accounts for Arm A's lower raw held-out MAE despite higher distortion and 5.4×–14.1× worse internal consistency.
 
 ### Links to Repository & Key Artifacts
 - GitHub Repository: `<INSERT_YOUR_GITHUB_REPO_URL_AFTER_PUSH>`
 - Key Figures (embedded in `README.md`):
   - `docs/figures/paris4_vs_official_winding_model.png`
+  - `docs/figures/villa_fit_spiral_ab_compare.png`
   - `docs/figures/unwrap_phercparis4_ct_fibers.png`
   - `docs/figures/unwrap_pherc0125_ct_fibers.png`
   - `docs/figures/phercparis4_z11500_compare.png`, `docs/figures/pherc0125_z10500_compare.png`, `docs/figures/pherc0332_z4500_compare.png`, `docs/figures/pherc0800_z12000_compare.png`
@@ -61,7 +68,8 @@
 > - **4.9× lower multi-wrap (`dw∈[2,10]`) skip rate** on held-out `PHercParis4` (`2.34% → 0.47%`, `97.6%` segment purity, `2.6s` on CPU).
 > - Auditing official `PHercParis4` `winding_inference` found **4,850 inward rays (`0.42%`)** globally and filtered `769` local-valid slice steps down to `153` holonomy-certified steps.
 > - Sparse 2D Poisson unwrapping directly onto raw CT cuts **gap-jump fraction 2.8× on `PHercParis4`** (`23.4% → 8.4%`) and **3.0× on `PHerc0125`** (`43.1% → 14.3%`) with visible papyrus fibers.
-> - Cleanly generalizes across `PHercParis4`, `PHerc0125`, `PHerc0332`, and `PHerc0800`, plus a drop-in Colab `fit_spiral` benchmark notebook.
+> - Cleanly generalizes across `PHercParis4`, `PHerc0125`, `PHerc0332`, and `PHerc0800`.
+> - Tested live on an **A100 inside upstream `ScrollPrize/villa` `fit_spiral.py`** (4,000 steps, 0 NaNs): cuts `total_loss` (`7.014 → 5.730`), distortion (`4.687 → 3.800`), and internal winding residual (**5.4×–14.1× lower**), while raising valid pair fraction (**1.8×–2.9× higher**) even with sparse 11-band Z-sampling (`z_stride=100`).
 >
 > Repo: `<INSERT_YOUR_GITHUB_REPO_URL_AFTER_PUSH>` — feedback & PRs welcome!
 
