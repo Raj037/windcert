@@ -126,7 +126,7 @@ We executed a live 3-arm integration benchmark inside upstream `ScrollPrize/vill
 ## Installation & Quickstart
 
 ```bash
-git clone <YOUR_REPO_URL> windcert
+git clone https://github.com/Raj037/windcert.git
 cd windcert
 python3.12 -m venv .venv
 .venv/bin/pip install -e ".[dev]"

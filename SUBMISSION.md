@@ -44,7 +44,7 @@
    - *Sparse-Z coverage caveat:* In this bounded Colab run, Arms B & C only sampled 11 Z-bands (`z_stride=100`), leaving 100-slice gaps covering major held-out GT chains (`z=15333.6`, `z=15376.2`, `z=15059.6`), which accounts for Arm A's lower raw held-out MAE despite higher distortion and 5.4×–14.1× worse internal consistency.
 
 ### Links to Repository & Key Artifacts
-- GitHub Repository: `<INSERT_YOUR_GITHUB_REPO_URL_AFTER_PUSH>`
+- GitHub Repository: https://github.com/Raj037/windcert
 - Key Figures (embedded in `README.md`):
   - `docs/figures/paris4_vs_official_winding_model.png`
   - `docs/figures/villa_fit_spiral_ab_compare.png`
@@ -71,7 +71,7 @@
 > - Cleanly generalizes across `PHercParis4`, `PHerc0125`, `PHerc0332`, and `PHerc0800`.
 > - Tested live on an **A100 inside upstream `ScrollPrize/villa` `fit_spiral.py`** (4,000 steps, 0 NaNs): cuts `total_loss` (`7.014 → 5.730`), distortion (`4.687 → 3.800`), and internal winding residual (**5.4×–14.1× lower**), while raising valid pair fraction (**1.8×–2.9× higher**) even with sparse 11-band Z-sampling (`z_stride=100`).
 >
-> Repo: `<INSERT_YOUR_GITHUB_REPO_URL_AFTER_PUSH>` — feedback & PRs welcome!
+> Repo: https://github.com/Raj037/windcert — feedback & PRs welcome!
 
 ---
 
@@ -81,7 +81,7 @@ Because pushing to remote repositories and submitting external forms require exp
 
 ```bash
 # 1. Create a public GitHub repo named `windcert` (MIT-licensed), then link & push:
-git remote add origin https://github.com/<YOUR_GITHUB_USERNAME>/windcert.git
+git remote add origin https://github.com/Raj037/windcert.git
 git branch -M main
 git push -u origin main
 
