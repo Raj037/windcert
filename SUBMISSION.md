@@ -13,7 +13,7 @@
 `windcert: Holonomy-Certified Relative-Winding Constraint Generator & External Store Auditor for Spiral Fitting`
 
 ### Short Summary / Pitch (1 Paragraph)
-`windcert` is an open-source (MIT), CPU-only tool that upgrades noisy neural winding-field (`lasagna`) and sheet-segmentation (`surface_m7`) predictions—or existing `winding_inference_crossings` Zarr stores—into topologically consistent relative-winding constraints without GPU retraining. By replacing arbitrary ray directions with umbilicus-outward normal-aligned grids, gating inter-sheet transitions on projected winding advance (`Δφ_proj ∈ [0.55, 1.45]`) and physical troughs (`cos(2πw) ≤ 0.25`) without trusting air-gap `cos` extrapolations, and enforcing discrete 2D transverse holonomy (`∮ Δw = 0` around surface-linked plaquettes), `windcert` cuts multi-wrap (`dw ∈ [2, 10]`) skip rates by **4.9×** (`2.34%` → `0.47%`) and raises segment purity to **`97.6%`** on held-out `PHercParis4` chains (`178` chains / `507` chords). Auditing the official `PHercParis4` `winding_inference` Zarr store exposes **`4,850` inward rays (`0.42%`)** globally and rejects **`616 / 769`** locally valid slice steps via 2D holonomy. Downstream sparse-Poisson unwrapping into raw CT proves that `windcert`-certified constraints cut inter-sheet **gap-jump fraction by 2.8× on `PHercParis4`** (`23.43%` → `8.37%`) and **3.0× on unread Grand Prize scroll `PHerc0125`** (`43.09%` → `14.31%`), yielding coherent papyrus fiber renderings across 4 scrolls (`PHercParis4`, `PHerc0125`, `PHerc0332`, `PHerc0800`).
+`windcert` is an open-source (MIT), CPU-only tool that upgrades noisy neural winding-field (`lasagna`) and sheet-segmentation (`surface_m7`) predictions—or existing `winding_inference_crossings` v1 stores (sharded `.npy` + `manifest.json`)—into topologically consistent relative-winding constraints without GPU retraining. By replacing arbitrary ray directions with umbilicus-outward normal-aligned grids, gating inter-sheet transitions on projected winding advance (`Δφ_proj ∈ [0.55, 1.45]`) and physical troughs (`cos(2πw) ≤ 0.25`) without trusting air-gap `cos` extrapolations, and enforcing discrete 2D transverse holonomy (`∮ Δw = 0` around surface-linked plaquettes), `windcert` cuts multi-wrap (`dw ∈ [2, 10]`) skip rates by **4.9×** (`2.34%` → `0.47%`) and raises segment purity to **`97.6%`** on held-out `PHercParis4` chains (`178` chains / `507` chords). Auditing the official `PHercParis4` `winding_inference` (`winding_inference_crossings` v1) store exposes **`4,850` inward rays (`0.42%`)** globally and rejects **`616 / 769`** locally valid slice steps via 2D holonomy. Downstream sparse-Poisson unwrapping into raw CT proves that `windcert`-certified constraints cut inter-sheet **gap-jump fraction by 2.8× on `PHercParis4`** (`23.43%` → `8.37%`) and **3.0× on unread Grand Prize scroll `PHerc0125`** (`43.09%` → `14.31%`), yielding coherent papyrus fiber renderings across 4 scrolls (`PHercParis4`, `PHerc0125`, `PHerc0332`, `PHerc0800`).
 
 ### Technical Methodology & Key Findings (Detailed Response)
 1. **Calibrated Failure Diagnosis on `PHercParis4`:**
@@ -27,7 +27,7 @@
    - `M0` (raw): 422 segs | `dw=1` 65.0% cov / 99.2% exact | `dw∈[2,10]` 66.5% cov / 95.2% exact / **2.34% skip** / 0.048 MAE | 95.8% seg purity.
    - **`M3` (`windcert`)**: 369 segs | `dw=1` 52.3% cov / **99.2% exact** (`0.0%` skip) | `dw∈[2,10]` 45.4% cov / **96.9% exact** / **0.47% skip** / **0.031 MAE** | **97.6% seg purity** (`2.60 s` algo time).
 4. **Audit of Official `PHercParis4` `winding_inference` Store (`benchmark-official`):**
-   - Inspected `s3://vesuvius-challenge-open-data/PHercParis4/scrolls/winding_inference` (`1,147,551` rays, `22,706,484` crossings): detected **`4,850` inward rays (`0.42%`)**.
+   - Inspected `s3://vesuvius-challenge-open-data/PHercParis4/representations/spiral/20260411134726-spiral-dataset-20261019084150/winding_inference` (`1,147,551` rays, `22,706,484` crossings): detected **`4,850` inward rays (`0.42%`)**.
    - On an 81-ray planar slice (`z = 11500 ± 3`), `769 / 1499` official steps pass `M1/M2`, and **`616` fail 2D holonomy**, leaving **`153`** topologically certified steps with `0` inward rays.
    - Coordinate discovery: official `winding_inference` uses fit-level working coordinates (`|ray_step_zyx| == 1.000`, `z ∈ [7321, 17685]`); `windcert` matches this convention (`coordinate_scale_to_base = 1.0`) for drop-in compatibility.
 5. **Downstream Proof via Raw-CT Unwrapping & Fiber Texture Rendering (`unwrap_eval`):**
@@ -52,7 +52,7 @@
 
 > Sharing a CPU-only open-source tool **`windcert`** (MIT) targeting Open Problem #5 (Automated Relative-Winding Annotations / Spiral Fit)!
 >
-> Instead of retraining a 3D winding network, `windcert` turns `lasagna` + `surface_m7` fields (or an existing `winding_inference_crossings` Zarr store) into **holonomy-certified** constraints by:
+> Instead of retraining a 3D winding network, `windcert` turns `lasagna` + `surface_m7` fields (or an existing `winding_inference_crossings` v1 store) into **holonomy-certified** constraints by:
 > 1. Enforcing umbilicus-outward normal-aligned seeding (`num_inward_rays == 0`),
 > 2. Checking ray-projected `Δφ_proj ∈ [0.55, 1.45]` + inter-sheet `cos ≤ 0.25` (never rescuing gaps where CT is air!), and
 > 3. Closing discrete 2D surface-linked plaquettes (`∮ Δw = 0`).

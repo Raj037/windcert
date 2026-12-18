@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-`windcert` is a CPU-only, zero-GPU-training constraint generator and certifier targeting **Vesuvius Challenge Open Problem #5 (Automated Relative-Winding Annotations / Spiral Fit)**. Given any scroll with `surface_m7` sheet segmentations and `lasagna` winding-field predictions hosted on `s3://vesuvius-challenge-open-data/`, `windcert` emits **holonomy-certified relative-winding constraints** in both `winding_inference_crossings` v1 Zarr format and Vesuvius `relative_windings.json` format.
+`windcert` is a CPU-only, zero-GPU-training constraint generator and certifier targeting **Vesuvius Challenge Open Problem #5 (Automated Relative-Winding Annotations / Spiral Fit)**. Given any scroll with `surface_m7` sheet segmentations and `lasagna` winding-field predictions hosted on `s3://vesuvius-challenge-open-data/`, `windcert` emits **holonomy-certified relative-winding constraints** in both `winding_inference_crossings` v1 format (sharded `.npy` + `manifest.json`) and Vesuvius `relative_windings.json` format.
 
 Instead of trusting unconstrained neural winding-field regressions—which skip sheets, hallucinate crossings inside delaminated air gaps, and flip ray orientation near degenerate scroll geometry—`windcert` couples **ray-projected winding physics** with **discrete 2D transverse holonomy loops** (`∮ Δw = 0`) and **strict inward-ray orientation gating**.
 
@@ -14,8 +14,8 @@ Instead of trusting unconstrained neural winding-field regressions—which skip 
    - Cuts multi-wrap (`dw ∈ [2, 10]`) skip rate by **4.9×** (`2.34%` in unconstrained `M0` → **`0.47%`** in `M3`).
    - Raises consecutive (`dw = 1`) exact accuracy to **`99.2%`** (`0.0%` skip rate), multi-wrap (`dw ∈ [2, 10]`) exact accuracy to **`96.9%`** (MAE **`0.031`** wraps), and segment purity (all steps in a segment exact) from `95.8%` to **`97.6%`**.
    - Runs in **`2.60 s`** algorithm time on an Apple M1 CPU (`257.8 MB` peak RSS).
-2. **Audit of Official `PHercParis4` `winding_inference` Zarr Store:**
-   - Auditing `s3://vesuvius-challenge-open-data/PHercParis4/scrolls/winding_inference` (`1,147,551` rays / `22,706,484` crossings) identifies **`4,850` inward rays (`0.42%`)** (`ray_dir · u_dir < 0`).
+2. **Audit of Official `PHercParis4` `winding_inference` Store (`winding_inference_crossings` v1):**
+   - Auditing `s3://vesuvius-challenge-open-data/PHercParis4/representations/spiral/20260411134726-spiral-dataset-20261019084150/winding_inference` (`1,147,551` rays / `22,706,484` crossings) identifies **`4,850` inward rays (`0.42%`)** (`ray_dir · u_dir < 0`).
    - On an 81-ray planar slice (`z = 11500 ± 3`), only **`51.3%`** (`769 / 1499`) of official raw ray steps satisfy local physical crossing checks (`M1/M2`), and only **`153`** (`10.2%` of raw, `19.9%` of local-valid) survive strict 2D `surface_m7` transverse holonomy (`616` rejected by topological loop defects).
 3. **Downstream Proof on Real Raw CT Unwrapping (`PHercParis4` & Unread Grand Prize Scroll `PHerc0125`):**
    - Solving a sparse 2D Poisson winding field `w(y, x)` directly from constrained pairs cuts inter-sheet **Gap-Jump Fraction** by **2.8× on `PHercParis4`** (`23.43%` → **`8.37%`**, Pair RMSE `0.0310` → **`0.0204`**) and **3.0× on `PHerc0125`** (`43.09%` → **`14.31%`**, Pair RMSE `0.0681` → **`0.0286`**), yielding cleaner, coherent papyrus fiber textures directly on iso-winding surfaces extracted from raw 2.4 µm / 9.36 µm CT.
@@ -68,7 +68,7 @@ Dev benchmark runtime: `3.57 s` (`385.0 MB` RSS). Test benchmark runtime: `236.0
 
 ### 2. Audit of Official `PHercParis4` `winding_inference` Store
 
-Using `windcert.certify_store benchmark-official`, we compared `windcert` against the published `s3://vesuvius-challenge-open-data/PHercParis4/scrolls/winding_inference` store:
+Using `windcert.certify_store benchmark-official`, we compared `windcert` against the published `s3://vesuvius-challenge-open-data/PHercParis4/representations/spiral/20260411134726-spiral-dataset-20261019084150/winding_inference` store (`winding_inference_crossings` v1, sharded `.npy` + `manifest.json`):
 - **Global Store Audit:** `1,147,551` rays, `22,706,484` crossings, **`4,850` inward rays (`0.42%`)**.
 - **Unguided Planar Slice (`z = 11500 ± 3`, 81 rays):** Out of `1,499` official raw steps, `769` passed `M1/M2` local validation, **`616` failed 2D holonomy**, and **`153`** survived into the certified store (`88` split segments, `241` crossings, `0` inward rays, fingerprint `186cc64f...`).
 - **Held-Out Test Matched Rays:** Only `5` official rays intersected `≥ 2` held-out test GT points (1 of which was an inward ray); `windcert`'s unguided/chord certification delivers `52.3%` `dw=1` coverage at `99.2%` exact accuracy.
@@ -90,7 +90,7 @@ To verify that higher constraint purity translates directly into better 3D spira
 
 ### 4. Four-Scroll Generalization Sweeps (`coordinate_scale_to_base = 1.0`, Grid Seeding)
 
-All four sweeps ran end-to-end on CPU using normal-aligned 2D spatial grid seeding (`--seed-mode grid --grid-step 180 --ray-length 180`) with **zero** inward rays (`num_inward_rays == 0`) and verified Zarr/JSON exports:
+All four sweeps ran end-to-end on CPU using normal-aligned 2D spatial grid seeding (`--seed-mode grid --grid-step 180 --ray-length 180`) with **zero** inward rays (`num_inward_rays == 0`) and verified sharded `.npy` + `manifest.json` / JSON exports:
 
 | Scroll | Working Slice(s) `z` | Rays Cast | `M0` Steps | Local Valid | **Holo Certified** | Holo Rejected | Certified Segs / Crossings | Wall / RSS |
 |---|---|---|---|---|---|---|---|---|
@@ -116,7 +116,7 @@ python3.12 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 ```
 
-Run unit & contract tests (synthetic holonomy, lasagna decoder, Zarr export verification, CLI smoke, and store certification):
+Run unit & contract tests (synthetic holonomy, lasagna decoder, export contract verification, CLI smoke, and store certification):
 
 ```bash
 .venv/bin/pytest -v
@@ -135,21 +135,21 @@ Run unit & contract tests (synthetic holonomy, lasagna decoder, Zarr export veri
 ```
 
 Outputs include:
-- `<out>/winding_inference_crossings/` — Verified v1 Zarr store (`positions`, `segment_ids`, `ray_starts`, `ray_step_zyx`, `crossings_per_ray`, plus SHA-256 `manifest.json`).
+- `<out>/winding_inference_crossings/` — Verified v1 sharded `.npy` + `manifest.json` store (`shard_0000/{ray_origin_zyx.npy, ray_step_zyx.npy, crossing_t.npy, crossing_level.npy, seed_winding.npy, crossing_offsets.npy}`, plus canonical SHA-256 `manifest.json`).
 - `<out>/relative_windings.json` — Vesuvius `relative_windings.json` constraint pairs.
 - `<out>/summary.json` — Counts, orientation checks, fingerprint, runtime, and peak RSS.
 
 ### Certify Existing `winding_inference_crossings` Stores
 
 ```bash
-# Audit & certify any local winding_inference_crossings Zarr store
+# Audit & certify any local winding_inference_crossings v1 store (sharded .npy + manifest.json)
 .venv/bin/python -m windcert.certify_store certify \
   --scroll PHercParis4 --store outputs/grid_phercparis4/winding_inference_crossings \
-  --out outputs/re_certified_paris4
+  --z-min 11495 --z-max 11505 --out outputs/re_certified_paris4
 
 # Reproduce the official S3 PHercParis4 benchmark
 .venv/bin/python -m windcert.certify_store benchmark-official \
-  --out outputs/official_benchmark --z-mid 11500
+  --audit-z 11500 --audit-max-rays 100
 ```
 
 ### Run Held-Out Ablations & Raw-CT Unwrapping Proof
@@ -176,7 +176,7 @@ To benchmark full 3D `fit_spiral.py` optimization directly using `windcert`-cert
 windcert/
 ├── LICENSE                         # MIT License
 ├── pyproject.toml                  # Package config & pytest settings (zarr<3, numpy<2)
-├── SPEC.md                         # Contract specification (lasagna, M0-M3, Zarr v1 schema)
+├── SPEC.md                         # Contract specification (lasagna, M0-M3, winding_inference_crossings v1 schema)
 ├── SUBMISSION.md                   # Ready-to-paste December 2026 Monthly Progress Prize brief
 ├── notebooks/
 │   └── fit_spiral_windcert_benchmark.ipynb  # Colab/Kaggle GPU full spiral-fit benchmark
@@ -187,7 +187,7 @@ windcert/
 │   ├── io.py                       # DiskCachedS3Store, native-scale SlabData samplers, decoders
 │   ├── crossings.py                # M0-M3 crossing detector, outward ray selector
 │   ├── holonomy.py                 # Vectorized transverse sheet linking & 2D plaquette holonomy
-│   ├── export.py                   # Zarr v1 + SHA-256 manifest + relative_windings.json exporter
+│   ├── export.py                   # Sharded .npy + SHA-256 manifest + relative_windings.json exporter
 │   ├── eval.py                     # Held-out M0-M3 chain & chord ablation evaluator
 │   ├── cli.py                      # Main `windcert` CLI (grid & radial seeding + plotting)
 │   ├── certify_store.py            # External store certifier + official winding_inference audit
