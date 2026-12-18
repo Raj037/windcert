@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import gc
 import json
 from pathlib import Path
 import resource
@@ -601,8 +602,10 @@ def main() -> None:
     p_cert.add_argument("--z-min", type=int, required=True)
     p_cert.add_argument("--z-max", type=int, required=True)
     p_cert.add_argument("--z-chunk", type=int, default=32, help="Max Z thickness per slab read (prevents OOM on wide Z ranges)")
+    p_cert.add_argument("--z-stride", type=int, default=0, help="If >0, sample periodic Z-bands spaced by z_stride across [z_min, z_max]")
     p_cert.add_argument("--max-z-span", type=float, default=48.0, help="Skip rays spanning more than this many Z slices (<=0 disables)")
     p_cert.add_argument("--max-rays-per-chunk", type=int, default=0, help="Deterministically cap rays certified per Z chunk (0 = no cap)")
+    p_cert.add_argument("--cache-root", default="data/cache")
     p_cert.add_argument("--out", required=True)
     args = parser.parse_args()
 
@@ -612,7 +615,7 @@ def main() -> None:
     elif args.cmd == "certify":
         t0 = time.perf_counter()
         store = load_winding_inference_store(args.store)
-        reader = ScrollReader(args.scroll)
+        reader = ScrollReader(args.scroll, cache_root=args.cache_root)
         orient = ray_orientation(
             store.origin_zyx, store.step_zyx, store.crossing_t, store.crossing_offsets, reader.z_to_umbilicus_yx
         )
@@ -631,13 +634,22 @@ def main() -> None:
 
         z_chunk = max(1, int(args.z_chunk))
         segs: list[CertifiedSegment] = []
-        chunk_edges = list(range(int(args.z_min), int(args.z_max) + 1, z_chunk))
+        if int(args.z_stride) > 0:
+            half_w = 0.5 * z_chunk
+            band_windows = [
+                (max(float(args.z_min), zc - half_w), min(float(args.z_max) + 1.0, zc + half_w))
+                for zc in range(int(args.z_min), int(args.z_max) + 1, int(args.z_stride))
+            ]
+        else:
+            band_windows = [
+                (float(zc0), float(min(zc0 + z_chunk, int(args.z_max) + 1)))
+                for zc0 in range(int(args.z_min), int(args.z_max) + 1, z_chunk)
+            ]
         print(
-            f"Certifying {len(sel_all)} eligible rays across z=[{args.z_min}, {args.z_max}] in {len(chunk_edges)} chunk(s)...",
+            f"Certifying from {len(sel_all)} eligible rays across z=[{args.z_min}, {args.z_max}] in {len(band_windows)} band(s)...",
             flush=True,
         )
-        for ci, zc0 in enumerate(chunk_edges):
-            zc1 = min(zc0 + z_chunk, int(args.z_max) + 1)
+        for ci, (zc0, zc1) in enumerate(band_windows):
             chunk_rays = sel_all[(z_mids[sel_all] >= zc0) & (z_mids[sel_all] < zc1)]
             if len(chunk_rays) == 0:
                 continue
@@ -675,8 +687,9 @@ def main() -> None:
                 )
                 segs.extend(c_segs)
             del slab
+            gc.collect()
             print(
-                f"  chunk {ci + 1}/{len(chunk_edges)} z=[{zc0},{zc1}): rays={len(chunk_rays)} total_segs={len(segs)}",
+                f"  band {ci + 1}/{len(band_windows)} z=[{zc0:.0f},{zc1:.0f}): rays={len(chunk_rays)} total_segs={len(segs)}",
                 flush=True,
             )
 
