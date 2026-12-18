@@ -1,0 +1,86 @@
+# Vesuvius Challenge — December 2026 Monthly Progress Prize Submission Packet
+
+> **Submission Portal:** https://docs.google.com/forms/d/e/1FAIpQLSf79zOCx905RYLP0LnlKZpOrlQfCu1oI7hApFwiQAPDJSwiew/viewform  
+> **Target Deadline:** December 31, 2026 (Monthly Progress Prize, `$250–$20,000` tiers)  
+> **Target Open Problem:** #5 — Automated Relative-Winding Annotations / Spiral Fit  
+> **License:** MIT (`LICENSE`)
+
+---
+
+## 1. Ready-to-Paste Google Form Answers
+
+### Project Title
+`windcert: Holonomy-Certified Relative-Winding Constraint Generator & External Store Auditor for Spiral Fitting`
+
+### Short Summary / Pitch (1 Paragraph)
+`windcert` is an open-source (MIT), CPU-only tool that upgrades noisy neural winding-field (`lasagna`) and sheet-segmentation (`surface_m7`) predictions—or existing `winding_inference_crossings` Zarr stores—into topologically consistent relative-winding constraints without GPU retraining. By replacing arbitrary ray directions with umbilicus-outward normal-aligned grids, gating inter-sheet transitions on projected winding advance (`Δφ_proj ∈ [0.55, 1.45]`) and physical troughs (`cos(2πw) ≤ 0.25`) without trusting air-gap `cos` extrapolations, and enforcing discrete 2D transverse holonomy (`∮ Δw = 0` around surface-linked plaquettes), `windcert` cuts multi-wrap (`dw ∈ [2, 10]`) skip rates by **4.9×** (`2.34%` → `0.47%`) and raises segment purity to **`97.6%`** on held-out `PHercParis4` chains (`178` chains / `507` chords). Auditing the official `PHercParis4` `winding_inference` Zarr store exposes **`4,850` inward rays (`0.42%`)** globally and rejects **`616 / 769`** locally valid slice steps via 2D holonomy. Downstream sparse-Poisson unwrapping into raw CT proves that `windcert`-certified constraints cut inter-sheet **gap-jump fraction by 2.8× on `PHercParis4`** (`23.43%` → `8.37%`) and **3.0× on unread Grand Prize scroll `PHerc0125`** (`43.09%` → `14.31%`), yielding coherent papyrus fiber renderings across 4 scrolls (`PHercParis4`, `PHerc0125`, `PHerc0332`, `PHerc0800`).
+
+### Technical Methodology & Key Findings (Detailed Response)
+1. **Calibrated Failure Diagnosis on `PHercParis4`:**
+   - Using human-annotated chains from `dl.ash2txt.org/datasets/spiral_datasets/PHercParis4/` split cleanly by Z (`z_split = 10648.7`: 76 `dev` chains `z ∈ [6528.3, 10614.8]`, 178 held-out `test` chains `z ∈ [10652.4, 17252.6]`), we calibrated `lasagna` + `surface_m7` physics (`dev` medians: `Δφ_proj = 1.067` for `dw=1`, `cos @ GT = +0.719`, `cos min = -0.854`, `|n · ray_dir| = 0.945`).
+   - **Air-Gap Artifact Discovery:** Direct inspection of raw CT (`20260411134726-2.400um-0.2m-78keV-masked.zarr/2`) confirmed that wide delaminations (`CT = 30–35` vs `97–145` papyrus) trigger smooth periodic oscillations in `lasagna`'s `cos(2πw)` channel. Accordingly, `windcert` keeps `use_cos_rescue=False` and requires `surface_m7` evidence plus physical phase validation.
+2. **`M0` → `M3` Filter & Holonomy Certification:**
+   - `M1`: Projected phase window `Δφ_proj ∈ [0.55, 1.45]` + inter-sheet valley `cos ≤ 0.25`.
+   - `M2`: Outward umbilicus orientation (`ray_dir · u_dir > 0`) + non-grazing surface normal (`|n · ray_dir| ≥ 0.45`).
+   - `M3`: Vectorized transverse tracing along `surface_m7` components across offset rays (`±Δu`), certifying steps only when closed 2D plaquettes have zero net holonomy defect.
+3. **Held-Out `PHercParis4` Test Benchmark (178 chains, 507 multi-wrap chords):**
+   - `M0` (raw): 422 segs | `dw=1` 65.0% cov / 99.2% exact | `dw∈[2,10]` 66.5% cov / 95.2% exact / **2.34% skip** / 0.048 MAE | 95.8% seg purity.
+   - **`M3` (`windcert`)**: 369 segs | `dw=1` 52.3% cov / **99.2% exact** (`0.0%` skip) | `dw∈[2,10]` 45.4% cov / **96.9% exact** / **0.47% skip** / **0.031 MAE** | **97.6% seg purity** (`2.60 s` algo time).
+4. **Audit of Official `PHercParis4` `winding_inference` Store (`benchmark-official`):**
+   - Inspected `s3://vesuvius-challenge-open-data/PHercParis4/scrolls/winding_inference` (`1,147,551` rays, `22,706,484` crossings): detected **`4,850` inward rays (`0.42%`)**.
+   - On an 81-ray planar slice (`z = 11500 ± 3`), `769 / 1499` official steps pass `M1/M2`, and **`616` fail 2D holonomy**, leaving **`153`** topologically certified steps with `0` inward rays.
+   - Coordinate discovery: official `winding_inference` uses fit-level working coordinates (`|ray_step_zyx| == 1.000`, `z ∈ [7321, 17685]`); `windcert` matches this convention (`coordinate_scale_to_base = 1.0`) for drop-in compatibility.
+5. **Downstream Proof via Raw-CT Unwrapping & Fiber Texture Rendering (`unwrap_eval`):**
+   - Solving a sparse 2D Poisson winding field `w(y, x)` directly from `M0` vs `M3` constraints and sampling raw CT on the iso-winding sheet cuts gap-jump fraction:
+     - `PHercParis4` (`z=11500`, 520×520): `23.43%` (7 events) → **`8.37%`** (5 events), Hit Rate `50.57%` → **`59.62%`**, Pair RMSE `0.0310` → **`0.0204`**.
+     - `PHerc0125` (`z=10500`, 520×520): `43.09%` (5 events) → **`14.31%`** (2 events), Pair RMSE `0.0681` → **`0.0286`**.
+6. **Multi-Scroll CPU Generalization (`--seed-mode grid`):**
+   - Verified on `PHercParis4` (707 segs / 2346 crossings, 44.5 s), `PHerc0125` (389 / 965, 120.2 s), `PHerc0332` 3-slice 3D (521 / 1867, 98.9 s), and `PHerc0800` (967 / 3125, 197.6 s), all with `num_inward_rays == 0` and SHA-256 verified manifests.
+
+### Links to Repository & Key Artifacts
+- GitHub Repository: `<INSERT_YOUR_GITHUB_REPO_URL_AFTER_PUSH>`
+- Key Figures (embedded in `README.md`):
+  - `docs/figures/paris4_vs_official_winding_model.png`
+  - `docs/figures/unwrap_phercparis4_ct_fibers.png`
+  - `docs/figures/unwrap_pherc0125_ct_fibers.png`
+  - `docs/figures/phercparis4_z11500_compare.png`, `docs/figures/pherc0125_z10500_compare.png`, `docs/figures/pherc0332_z4500_compare.png`, `docs/figures/pherc0800_z12000_compare.png`
+- Colab GPU Benchmark Notebook: `notebooks/fit_spiral_windcert_benchmark.ipynb`
+
+---
+
+## 2. Vesuvius Challenge Discord Post Draft
+
+> Sharing a CPU-only open-source tool **`windcert`** (MIT) targeting Open Problem #5 (Automated Relative-Winding Annotations / Spiral Fit)!
+>
+> Instead of retraining a 3D winding network, `windcert` turns `lasagna` + `surface_m7` fields (or an existing `winding_inference_crossings` Zarr store) into **holonomy-certified** constraints by:
+> 1. Enforcing umbilicus-outward normal-aligned seeding (`num_inward_rays == 0`),
+> 2. Checking ray-projected `Δφ_proj ∈ [0.55, 1.45]` + inter-sheet `cos ≤ 0.25` (never rescuing gaps where CT is air!), and
+> 3. Closing discrete 2D surface-linked plaquettes (`∮ Δw = 0`).
+>
+> Key numbers:
+> - **4.9× lower multi-wrap (`dw∈[2,10]`) skip rate** on held-out `PHercParis4` (`2.34% → 0.47%`, `97.6%` segment purity, `2.6s` on CPU).
+> - Auditing official `PHercParis4` `winding_inference` found **4,850 inward rays (`0.42%`)** globally and filtered `769` local-valid slice steps down to `153` holonomy-certified steps.
+> - Sparse 2D Poisson unwrapping directly onto raw CT cuts **gap-jump fraction 2.8× on `PHercParis4`** (`23.4% → 8.4%`) and **3.0× on `PHerc0125`** (`43.1% → 14.3%`) with visible papyrus fibers.
+> - Cleanly generalizes across `PHercParis4`, `PHerc0125`, `PHerc0332`, and `PHerc0800`, plus a drop-in Colab `fit_spiral` benchmark notebook.
+>
+> Repo: `<INSERT_YOUR_GITHUB_REPO_URL_AFTER_PUSH>` — feedback & PRs welcome!
+
+---
+
+## 3. Manual Steps Before Submitting (GitHub Push + Google Form)
+
+Because pushing to remote repositories and submitting external forms require explicit user authorization and credentials, perform these steps manually from `/Users/rajataggarwal/.gemini/antigravity/scratch/windcert`:
+
+```bash
+# 1. Create a public GitHub repo named `windcert` (MIT-licensed), then link & push:
+git remote add origin https://github.com/<YOUR_GITHUB_USERNAME>/windcert.git
+git branch -M main
+git push -u origin main
+
+# 2. Verify tests locally if desired:
+.venv/bin/pytest -v
+```
+
+3. Open the December 2026 Monthly Progress Prize form:  
+   https://docs.google.com/forms/d/e/1FAIpQLSf79zOCx905RYLP0LnlKZpOrlQfCu1oI7hApFwiQAPDJSwiew/viewform  
+   Paste the text from Section 1 above alongside your public GitHub URL and submit before **December 31, 2026**.

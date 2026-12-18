@@ -1,0 +1,286 @@
+"""Exporters and verifiers for ScrollPrize winding_inference_crossings v1 and VC3D relative_windings.json."""
+
+from __future__ import annotations
+
+import copy
+import hashlib
+import json
+from pathlib import Path
+from typing import Callable
+
+import numpy as np
+
+from .holonomy import CertifiedSegment
+
+
+ARTIFACT_TYPE = "winding_inference_crossings"
+FORMAT_VERSION = 1
+INWARD_RAY_TREND = -0.5
+
+
+def _canonical_digest(value: dict) -> str:
+    encoded = json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(8 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _save_npy_with_meta(root: Path, rel_name: str, array: np.ndarray) -> dict:
+    path = root / rel_name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.save(path, array, allow_pickle=False)
+    return {
+        "file": rel_name,
+        "shape": list(array.shape),
+        "dtype": str(np.dtype(array.dtype).str),
+        "sha256": _sha256_file(path),
+    }
+
+
+def _load_and_verify_array(root: Path, description: dict, *, verify: bool = True) -> np.ndarray:
+    path = root / description["file"]
+    if verify and _sha256_file(path) != description["sha256"]:
+        raise ValueError(f"winding-inference array checksum mismatch: {path}")
+    value = np.load(path, mmap_mode="r", allow_pickle=False)
+    if list(value.shape) != list(description["shape"]):
+        raise ValueError(f"winding-inference array shape mismatch: {path}")
+    if np.dtype(value.dtype).str != str(description["dtype"]):
+        raise ValueError(f"winding-inference array dtype mismatch: {path}")
+    return value
+
+
+def ray_orientation(
+    origin: np.ndarray,
+    step: np.ndarray,
+    crossing_t: np.ndarray,
+    offset: np.ndarray,
+    z_to_umbilicus_yx: Callable[[np.ndarray], np.ndarray],
+) -> np.ndarray:
+    """Exact mirror of ``ScrollPrize/villa/spiral-fitting/winding_supervision.py:ray_orientation``."""
+    origin = np.asarray(origin, dtype=np.float64)
+    step = np.asarray(step, dtype=np.float64)
+    crossing_t = np.asarray(crossing_t, dtype=np.float64)
+    offset = np.asarray(offset, dtype=np.int64)
+    sign = np.ones(len(origin), dtype=np.float32)
+    first = offset[:-1]
+    last = offset[1:] - 1
+    rays = np.flatnonzero(last > first)
+    if not len(rays):
+        return sign
+
+    def radius(t: np.ndarray) -> np.ndarray:
+        points = origin[rays] + t[:, None] * step[rays]
+        centre = np.asarray(z_to_umbilicus_yx(points[:, 0]), dtype=np.float64)
+        return np.linalg.norm(points[:, 1:] - centre, axis=-1)
+
+    t_first = crossing_t[first[rays]]
+    t_last = crossing_t[last[rays]]
+    span = (t_last - t_first) * np.linalg.norm(step[rays], axis=-1)
+    trend = (radius(t_last) - radius(t_first)) / np.maximum(span, 1e-9)
+    sign[rays[trend < INWARD_RAY_TREND]] = -1.0
+    return sign
+
+
+def export_winding_inference_crossings(
+    segments: list[CertifiedSegment],
+    output_dir: Path | str,
+    *,
+    coordinate_scale_to_base: float = 1.0,
+    shard_name: str = "shard_0000",
+    extra_metadata: dict | None = None,
+) -> Path:
+    """Write a ``winding_inference_crossings`` v1 store compatible with ``WindingInferenceStore``.
+
+    Each ``CertifiedSegment`` becomes an independent ray whose ``crossing_level``
+    starts at ``0`` and increments by ``+1`` along the outward ray direction.
+    """
+    out_root = Path(output_dir)
+    shard_root = out_root / shard_name
+    shard_root.mkdir(parents=True, exist_ok=True)
+
+    valid_segs = [s for s in segments if len(s.t_crossings) >= 2]
+    n_rays = len(valid_segs)
+
+    origins = np.zeros((n_rays, 3), dtype=np.float32)
+    steps = np.zeros((n_rays, 3), dtype=np.float32)
+    seed_winding = np.zeros((n_rays,), dtype=np.int16)
+    offsets = np.zeros((n_rays + 1,), dtype=np.int64)
+
+    t_chunks: list[np.ndarray] = []
+    lvl_chunks: list[np.ndarray] = []
+    cursor = 0
+    scale = float(coordinate_scale_to_base)
+
+    for idx, seg in enumerate(valid_segs):
+        origins[idx] = (seg.origin_zyx * scale).astype(np.float32)
+        steps[idx] = (seg.unit_dir_zyx * scale).astype(np.float32)
+        t_vals = seg.t_crossings.astype(np.float32)
+        lvls = np.arange(len(t_vals), dtype=np.int16)
+        t_chunks.append(t_vals)
+        lvl_chunks.append(lvls)
+        cursor += len(t_vals)
+        offsets[idx + 1] = cursor
+
+    crossing_t = np.concatenate(t_chunks) if t_chunks else np.empty((0,), dtype=np.float32)
+    crossing_level = np.concatenate(lvl_chunks) if lvl_chunks else np.empty((0,), dtype=np.int16)
+
+    arrays_meta = {
+        "ray_origin_zyx": _save_npy_with_meta(shard_root, "ray_origin_zyx.npy", origins),
+        "ray_step_zyx": _save_npy_with_meta(shard_root, "ray_step_zyx.npy", steps),
+        "crossing_t": _save_npy_with_meta(shard_root, "crossing_t.npy", crossing_t),
+        "crossing_level": _save_npy_with_meta(shard_root, "crossing_level.npy", crossing_level),
+        "seed_winding": _save_npy_with_meta(shard_root, "seed_winding.npy", seed_winding),
+        "crossing_offsets": _save_npy_with_meta(shard_root, "crossing_offsets.npy", offsets),
+    }
+
+    manifest: dict = {
+        "artifact_type": ARTIFACT_TYPE,
+        "format_version": FORMAT_VERSION,
+        "coordinate_order": "zyx",
+        "num_rays": int(n_rays),
+        "num_crossings": int(len(crossing_t)),
+        "shards": [
+            {
+                "name": shard_name,
+                "num_retained_rays": int(n_rays),
+                "num_crossings": int(len(crossing_t)),
+                "arrays": arrays_meta,
+            }
+        ],
+    }
+    if extra_metadata:
+        manifest["metadata"] = extra_metadata
+
+    identity_view = copy.deepcopy(manifest)
+    identity_view.pop("fingerprint", None)
+    manifest["fingerprint"] = _canonical_digest(identity_view)
+
+    (out_root / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    return out_root
+
+
+def verify_winding_inference_store(
+    store_dir: Path | str,
+    *,
+    z_to_umbilicus_yx: Callable[[np.ndarray], np.ndarray] | None = None,
+) -> dict:
+    """Validate manifest fingerprint, SHA-256 checksums, shapes/dtypes, and ray orientation."""
+    root = Path(store_dir)
+    manifest_path = root / "manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"winding-inference manifest is missing: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text())
+    if manifest.get("artifact_type") != ARTIFACT_TYPE:
+        raise ValueError(f"not a winding-inference crossing store: {root}")
+    if int(manifest.get("format_version", -1)) != FORMAT_VERSION:
+        raise ValueError(f"unsupported winding-inference format version: {manifest.get('format_version')!r}")
+    if manifest.get("coordinate_order") != "zyx":
+        raise ValueError("winding-inference coordinates must use zyx order")
+
+    identity_view = copy.deepcopy(manifest)
+    claimed_fp = identity_view.pop("fingerprint", None)
+    identity_view.pop("elapsed_seconds", None)
+    identity_view.pop("export_workers", None)
+    identity_view.pop("rays_per_task", None)
+    for shard in identity_view.get("shards", []):
+        shard.pop("elapsed_seconds", None)
+    if claimed_fp != _canonical_digest(identity_view):
+        raise ValueError("winding-inference manifest fingerprint mismatch")
+
+    origins, steps, ts, lvls = [], [], [], []
+    offsets = [np.array([0], dtype=np.int64)]
+    base = 0
+    for shard in manifest["shards"]:
+        sroot = root / shard["name"]
+        arrays = shard["arrays"]
+        orig = _load_and_verify_array(sroot, arrays["ray_origin_zyx"], verify=True)
+        stp = _load_and_verify_array(sroot, arrays["ray_step_zyx"], verify=True)
+        ct = _load_and_verify_array(sroot, arrays["crossing_t"], verify=True)
+        cl = _load_and_verify_array(sroot, arrays["crossing_level"], verify=True)
+        sw = _load_and_verify_array(sroot, arrays["seed_winding"], verify=True)
+        if len(sw) != len(orig):
+            raise ValueError(f"seed/ray counts disagree in {sroot}")
+        loc_off = _load_and_verify_array(sroot, arrays["crossing_offsets"], verify=True)
+        origins.append(orig)
+        steps.append(stp)
+        ts.append(ct)
+        lvls.append(cl)
+        offsets.append(np.asarray(loc_off[1:], dtype=np.int64) + base)
+        base += int(loc_off[-1])
+
+    origin_np = np.concatenate(origins) if origins else np.empty((0, 3), dtype=np.float32)
+    step_np = np.concatenate(steps) if steps else np.empty((0, 3), dtype=np.float32)
+    t_np = np.concatenate(ts) if ts else np.empty((0,), dtype=np.float32)
+    lvl_np = np.concatenate(lvls) if lvls else np.empty((0,), dtype=np.int16)
+    offset_np = np.concatenate(offsets)
+
+    if len(offset_np) != len(origin_np) + 1:
+        raise ValueError("ray/offset counts disagree")
+    if int(offset_np[-1]) != len(t_np) or len(t_np) != len(lvl_np):
+        raise ValueError("crossing counts disagree")
+    if int(manifest["num_rays"]) != len(origin_np) or int(manifest["num_crossings"]) != len(t_np):
+        raise ValueError("manifest summary counts disagree")
+
+    inward_count = 0
+    if z_to_umbilicus_yx is not None:
+        orient = ray_orientation(origin_np, step_np, t_np, offset_np, z_to_umbilicus_yx)
+        inward_count = int((orient < 0).sum())
+
+    return {
+        "num_rays": int(len(origin_np)),
+        "num_crossings": int(len(t_np)),
+        "num_inward_rays": inward_count,
+        "fingerprint": claimed_fp,
+    }
+
+
+def export_relative_windings_json(
+    segments: list[CertifiedSegment],
+    output_path: Path | str,
+    *,
+    coordinate_scale: float = 1.0,
+    color: tuple[float, float, float] = (0.15, 0.78, 0.55),
+) -> Path:
+    """Export certified segments as VC3D / ``spiral-input`` ``relative_windings.json`` (XYZ)."""
+    out = Path(output_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    collections: dict[str, dict] = {}
+
+    scale = float(coordinate_scale)
+    col_idx = 1
+    pt_idx = 100
+    for seg in segments:
+        if len(seg.t_crossings) < 2:
+            continue
+        pts_dict: dict[str, dict] = {}
+        for k, pt_zyx in enumerate(seg.pts_zyx):
+            pt_xyz = [float(pt_zyx[2] * scale), float(pt_zyx[1] * scale), float(pt_zyx[0] * scale)]
+            pts_dict[str(pt_idx)] = {
+                "p": pt_xyz,
+                "wind_a": float(k),
+            }
+            pt_idx += 1
+
+        collections[str(col_idx)] = {
+            "autoFillConstant": 0.0,
+            "autoFillMode": 1,
+            "color": list(color),
+            "metadata": {
+                "winding_is_absolute": False,
+                "generator": "windcert",
+                "mean_confidence": float(np.mean(seg.confidence)) if len(seg.confidence) else 1.0,
+                "min_zero_plaquettes": int(np.min(seg.step_support_zero)) if len(seg.step_support_zero) else 0,
+            },
+            "name": f"windcert_{col_idx}",
+            "points": pts_dict,
+        }
+        col_idx += 1
+
+    out.write_text(json.dumps({"collections": collections}, indent=2))
+    return out
