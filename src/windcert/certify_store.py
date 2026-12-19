@@ -377,11 +377,17 @@ def benchmark_vs_official_paris4(
         reader.z_to_umbilicus_yx,
     )
 
+    valid_len = (store.crossing_offsets[1:] - store.crossing_offsets[:-1]) >= 2
     first_idx = store.crossing_offsets[:-1]
     last_idx = np.maximum(first_idx, store.crossing_offsets[1:] - 1)
-    p_first_all = store.origin_zyx + store.crossing_t[first_idx, None] * store.step_zyx
-    p_last_all = store.origin_zyx + store.crossing_t[last_idx, None] * store.step_zyx
-    valid_len = (store.crossing_offsets[1:] - store.crossing_offsets[:-1]) >= 2
+    safe_first = np.where(valid_len, first_idx, 0)
+    safe_last = np.where(valid_len, last_idx, 0)
+    if len(store.crossing_t) > 0:
+        p_first_all = store.origin_zyx + store.crossing_t[safe_first, None] * store.step_zyx
+        p_last_all = store.origin_zyx + store.crossing_t[safe_last, None] * store.step_zyx
+    else:
+        p_first_all = np.zeros_like(store.origin_zyx)
+        p_last_all = np.zeros_like(store.origin_zyx)
 
     # 1) Held-out TEST GT chains evaluation
     all_chains = load_gt_chains(gt_dir / "relative_windings.json")
@@ -619,13 +625,18 @@ def main() -> None:
         orient = ray_orientation(
             store.origin_zyx, store.step_zyx, store.crossing_t, store.crossing_offsets, reader.z_to_umbilicus_yx
         )
+        valid_len = (store.crossing_offsets[1:] - store.crossing_offsets[:-1]) >= 2
+        if not bool(valid_len.any()) or len(store.crossing_t) == 0:
+            raise RuntimeError("No rays with >= 2 crossings in input store")
         first_idx = store.crossing_offsets[:-1]
         last_idx = np.maximum(first_idx, store.crossing_offsets[1:] - 1)
-        z0s = store.origin_zyx[:, 0] + store.crossing_t[first_idx] * store.step_zyx[:, 0]
-        z1s = store.origin_zyx[:, 0] + store.crossing_t[last_idx] * store.step_zyx[:, 0]
+        safe_first = np.where(valid_len, first_idx, 0)
+        safe_last = np.where(valid_len, last_idx, 0)
+        z0s = store.origin_zyx[:, 0] + store.crossing_t[safe_first] * store.step_zyx[:, 0]
+        z1s = store.origin_zyx[:, 0] + store.crossing_t[safe_last] * store.step_zyx[:, 0]
         z_mids = 0.5 * (z0s + z1s)
         z_spans = np.abs(z1s - z0s)
-        elig_mask = (z_mids >= args.z_min) & (z_mids <= args.z_max)
+        elig_mask = valid_len & (z_mids >= args.z_min) & (z_mids <= args.z_max)
         if args.max_z_span > 0:
             elig_mask &= z_spans <= float(args.max_z_span)
         sel_all = np.flatnonzero(elig_mask)

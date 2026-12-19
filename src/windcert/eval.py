@@ -258,8 +258,8 @@ def score_mode_on_chords(
             if seg_clean:
                 seg_all_exact += 1
 
-    def rate(num: int, den: int) -> float:
-        return round(float(num) / float(den), 4) if den > 0 else 0.0
+    def rate(num: int, den: int) -> float | None:
+        return round(float(num) / float(den), 4) if den > 0 else None
 
     return {
         "emitted_segments": total_emitted_segments,
@@ -267,6 +267,7 @@ def score_mode_on_chords(
         "consecutive_dw1": {
             "gt_total": total_gt_consec,
             "covered": consec_eval,
+            "scored": consec_eval > 0,
             "coverage": rate(consec_eval, total_gt_consec),
             "exact_acc": rate(consec_exact, consec_eval),
             "skip_rate": rate(consec_skip, consec_eval),
@@ -275,15 +276,17 @@ def score_mode_on_chords(
         "multi_wrap_dw2_10": {
             "gt_total": total_gt_multi,
             "covered": multi_eval,
+            "scored": multi_eval > 0,
             "coverage": rate(multi_eval, total_gt_multi),
             "exact_acc": rate(multi_exact, multi_eval),
             "skip_rate": rate(multi_skip, multi_eval),
             "overcount_rate": rate(multi_over, multi_eval),
-            "mae": round(float(np.mean(multi_abs_err)), 4) if multi_abs_err else 0.0,
+            "mae": round(float(np.mean(multi_abs_err)), 4) if multi_abs_err else None,
         },
         "segment_purity": {
             "evaluated_segments": seg_with_2plus_gt,
             "all_exact_segments": seg_all_exact,
+            "scored": seg_with_2plus_gt > 0,
             "exact_segment_rate": rate(seg_all_exact, seg_with_2plus_gt),
         },
     }
@@ -439,8 +442,6 @@ def run_ablation(
                     int(np.floor(cpts[:, 2].min())) - pad_xy,
                     int(np.ceil(cpts[:, 2].max())) + pad_xy + 1,
                 )
-
-        for chord in chords:
             p_start = chord.pts_zyx[0]
             p_end = chord.pts_zyx[-1]
             # Orient ray outward from umbilicus so crossing_level counts outward wraps

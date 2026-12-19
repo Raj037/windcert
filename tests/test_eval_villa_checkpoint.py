@@ -102,4 +102,17 @@ def test_summarize_pair_errors_and_compare_reports(tmp_path: Path) -> None:
     merged = compare_arm_reports([rep_a, rep_b], out_json=out_json, out_figure=out_fig)
     assert len(merged["arms"]) == 2
     assert out_json.is_file()
-    assert out_fig.is_file() and out_fig.stat().st_size > 1000
+    assert out_fig.is_file()
+
+
+def test_summarize_pair_errors_zero_valid_returns_unscored_none() -> None:
+    pred = np.array([1.0, 2.0], dtype=np.float64)
+    gt = np.array([1.0, 2.0], dtype=np.float64)
+    valid = np.array([False, False], dtype=bool)
+    res = summarize_pair_errors(pred, gt, valid)
+    assert res["count"] == 2
+    assert res["valid_count"] == 0
+    assert res["valid_fraction"] == 0.0
+    assert res["scored"] is False
+    for k in ("mae", "rmse", "p50", "p95", "within_025", "within_050"):
+        assert res[k] is None

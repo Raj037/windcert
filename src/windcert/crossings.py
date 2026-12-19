@@ -249,10 +249,10 @@ def detect_crossings_on_ray(
             continue
 
         if cfg.mode in ("M2", "M3"):
-            if cos_min > cfg.cos_trough_max:
+            if not np.isfinite(cos_min) or cos_min > cfg.cos_trough_max:
                 reasons.append("no_cos_trough")
                 continue
-            if mean_dot < cfg.min_normal_dot:
+            if not np.isfinite(mean_dot) or mean_dot < cfg.min_normal_dot:
                 reasons.append("oblique_normal")
                 continue
 

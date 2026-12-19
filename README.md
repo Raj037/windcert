@@ -10,9 +10,9 @@ Instead of trusting unconstrained neural winding-field regressions—which skip 
 
 ## Key Results at a Glance
 
-1. **Held-out `PHercParis4` Test Benchmark (178 chains, 507 multi-wrap chords, `z ∈ [10652.4, 17252.6]`):**
+1. **Held-out `PHercParis4` Test Benchmark (178 chains, 507 straight chords, `z ∈ [10652.4, 17252.6]`):**
    - Cuts multi-wrap (`dw ∈ [2, 10]`) skip rate by **4.9×** (`2.34%` in unconstrained `M0` → **`0.47%`** in `M3`).
-   - Improves accuracy on retained constraints while trading off coverage:
+   - Raises multi-wrap exact accuracy vs unconstrained `M0` while trading off coverage (on `dw=1`, exact accuracy is `99.20%` vs `M0` `99.23%`; on `dw∈[2,10]`, `M3` `96.88%` trails `M1` `97.15%` and `M2` `97.05%` slightly while achieving the lowest skip rate `0.47%` and highest segment purity `97.6%`):
      - `dw = 1`: **`99.2%`** exact accuracy (`0.0%` skip rate) at **`52.3%` coverage** (down from `65.0%` in unconstrained `M0`).
      - `dw ∈ [2, 10]`: **`96.9%`** exact accuracy, **`0.47%`** skip rate, MAE **`0.031`** wraps, at **`45.4%` coverage** (down from `66.5%` in `M0`).
      - Segment purity (all steps in a segment exact): `95.8%` → **`97.6%`**.
@@ -45,8 +45,8 @@ Calibrating `lasagna` and `surface_m7` against human-annotated chains on `PHercP
 | Stage | Mechanism | What It Eliminates |
 |---|---|---|
 | **`M0` (Raw Baseline)** | `surface_m7 > 0` peak/run centers; every adjacent crossing gets `Δw = +1`. | Uncalibrated baseline; suffers skips, false merges, inward rays. |
-| **`M1` (Ray-Projected Physics)** | Rejects steps whose projected phase advance `Δφ_proj` falls outside `[0.55, 1.45]` or lacks a `cos(2πw) ≤ 0.25` inter-sheet trough. | Hallucinated intra-sheet splits and missed-sheet double skips (`Δφ ≈ 2`). |
-| **`M2` (+ Orientation & Normal Gate)** | Enforces `ray_dir · u_dir > 0` (outward) and local surface alignment `|n · ray_dir| ≥ 0.45`. | Sign inversions and grazing tangency artifacts at flattened bends. |
+| **`M1` (Ray-Projected Physics)** | Rejects steps whose projected phase advance `Δφ_proj` falls outside `[0.55, 1.45]`. | Hallucinated intra-sheet splits and missed-sheet double skips (`Δφ ≈ 2`). |
+| **`M2` (+ Orientation & Normal Gate)** | Requires `cos(2πw) ≤ 0.25` inter-sheet trough and local surface alignment `|n · ray_dir| ≥ 0.45` (outward orientation is enforced by callers / `export.py`). | Grazing tangency artifacts and missing-trough false crossings. |
 | **`M3` (+ 2D Transverse Holonomy)** | Traces `surface_m7` components transversely by `Δu` and requires two neighboring rays separated by coherent sheet links to close with `∮ Δw = 0` on plaquettes. | Topologically inconsistent local steps and fragmented wrap jumps across tears/delaminations. |
 
 ---
@@ -111,6 +111,8 @@ All four sweeps ran end-to-end on CPU using normal-aligned 2D spatial grid seedi
 | **`PHerc0332` (`z=4500`, 3-slice 3D)** | **`PHerc0800` (`z=12000`)** |
 | ![PHerc0332 z4500](docs/figures/pherc0332_z4500_compare.png) | ![PHerc0800 z12000](docs/figures/pherc0800_z12000_compare.png) |
 
+> **Proxy & RMSE Disclosure (`unwrap_eval.py`):** In the single 520×520 crop per scroll above, `pair_rmse` for both `w_m0` and `w_m3` is evaluated on `m3_pairs` (in-sample for `w_m3`), `target_w` is chosen from `m3_pairs`, and `gap_jump_fraction` uses the `lasagna` `cos < -0.35` trough proxy rather than raw CT intensity. Treat these unwrap numbers as directional diagnostics, not held-out proofs.
+
 ### 5. Official `ScrollPrize/villa` `fit_spiral.py` A100 GPU Integration (`PHercParis4`, `z ∈ [15000, 16000)`)
 
 We executed a live 3-arm integration benchmark inside upstream `ScrollPrize/villa/spiral-fitting/fit_spiral.py` on an **NVIDIA A100 GPU** (`4,000` steps per arm, `0` non-finite gradient steps across all arms), holding out `relative_windings.json` (`2,189` GT pairs: `355` `dw=1`, `1,834` `dw ∈ [2, 10]`) completely outside `paris4_heldout.vcobj`:
@@ -121,7 +123,7 @@ We executed a live 3-arm integration benchmark inside upstream `ScrollPrize/vill
 | **`arm_b_official_windcert`** | `1,933` rays (`7,374` crossings, 11 bands `z_stride=100`, `0` inward) | **5.730** | **3.800** | **0.988** | 36.1% | **0.0134** | 45.3% | **0.0107** | 0.3656 (42.5%) | 1.0125 (19.5%) | 0.9076 (2.633) |
 | **`arm_c_pure_windcert`** | `7,410` segs (`30,331` crossings, 11 slices `z_step=100`, `0` inward) | 6.036 | 3.919 | 1.033 | **58.6%** | 0.0353 | **57.1%** | 0.0320 | 0.3493 (44.2%) | 0.9500 (20.3%) | 0.8526 (2.415) |
 
-> **Transparent Coverage-vs-Purity Note:** To keep CPU S3 streaming bounded during Colab execution, Arms B & C sampled only **11 thin Z-bands spaced 100 slices apart** (`z = 15000, 15100, …, 16000`), leaving 100-slice blind gaps where the largest held-out GT chains sit (`z = 15333.6`, `z = 15376.2`, `z = 15059.6`). Even under that **~56× ray-count / sparse-Z handicap**, both `windcert` arms plug directly into `fit_spiral.py` without code changes, eliminate inward rays, cut `total_loss`, `sym_dirichlet` distortion, and outer-shell error, raise Villa's valid relative-pair fraction **1.8×–2.9×**, and lower internal winding residuals **5.4×–14.1×**. Running Arms B & C with dense contiguous Z coverage (matching Arm A's 100% Z sampling) is straightforward on local NVMe storage via [`notebooks/fit_spiral_windcert_benchmark.ipynb`](notebooks/fit_spiral_windcert_benchmark.ipynb).
+> **Transparent Coverage-vs-Purity Note:** To keep CPU S3 streaming bounded during Colab execution, Arms B & C sampled only **11 thin Z-bands spaced 100 slices apart** (`z = 15000, 15100, …, 16000`), leaving 100-slice blind gaps where the largest held-out GT chains sit (`z = 15333.6`, `z = 15376.2`, `z = 15059.6`). Both `windcert` arms plug directly into `fit_spiral.py` without code changes, eliminate inward rays, cut `total_loss`, `sym_dirichlet` distortion, and outer-shell error, raise Villa's valid relative-pair fraction **1.8×–2.9×**, and lower internal winding residuals **5.4×–14.1×** — **but held-out ground-truth MAE worsened** (`dw=1`: `0.3096 → 0.3656 / 0.3493`; all pairs: `0.6764 → 0.9076 / 0.8526`). Whether sparse Z sampling explains the worse held-out MAE is an **untested hypothesis** that requires a matched dense-Z experiment (matching Arm A's 100% Z coverage) to verify, runnable via [`notebooks/fit_spiral_windcert_benchmark.ipynb`](notebooks/fit_spiral_windcert_benchmark.ipynb).
 
 ![Official Villa fit_spiral.py A100 3-arm benchmark](docs/figures/villa_fit_spiral_ab_compare.png)
 

@@ -121,12 +121,13 @@ def summarize_pair_errors(
             "count": total,
             "valid_count": 0,
             "valid_fraction": 0.0,
-            "mae": 0.0,
-            "rmse": 0.0,
-            "p50": 0.0,
-            "p95": 0.0,
-            "within_025": 0.0,
-            "within_050": 0.0,
+            "scored": False,
+            "mae": None,
+            "rmse": None,
+            "p50": None,
+            "p95": None,
+            "within_025": None,
+            "within_050": None,
         }
 
     abs_err = np.abs(predicted_dw[keep] - gt_dw[keep])
@@ -134,6 +135,7 @@ def summarize_pair_errors(
         "count": total,
         "valid_count": valid_count,
         "valid_fraction": round(float(valid_count / max(total, 1)), 4),
+        "scored": True,
         "mae": round(float(np.mean(abs_err)), 4),
         "rmse": round(float(np.sqrt(np.mean(abs_err**2))), 4),
         "p50": round(float(np.percentile(abs_err, 50)), 4),
@@ -241,6 +243,11 @@ def compare_arm_reports(
         raise ValueError("compare_arm_reports requires at least one report")
 
     rows: list[dict[str, Any]] = []
+    def _fmt(v: Any, pct: bool = False) -> str:
+        if v is None:
+            return "N/A"
+        return f"{float(v) * 100:.1f}%" if pct else f"{float(v):.4f}"
+
     print("| Arm | Iters | dw=1 MAE | dw=1 <=0.25w | dw2-10 MAE | dw2-10 <=0.25w | All MAE | All p95 |")
     print("|---|---|---|---|---|---|---|---|")
     for rep in reports:
@@ -259,9 +266,9 @@ def compare_arm_reports(
         rows.append(row)
         print(
             f"| {rep['arm_name']} | {row['completed_iterations']} | "
-            f"{dw1['mae']:.4f} | {dw1['within_025']*100:.1f}% | "
-            f"{dwm['mae']:.4f} | {dwm['within_025']*100:.1f}% | "
-            f"{all_p['mae']:.4f} | {all_p['p95']:.4f} |"
+            f"{_fmt(dw1['mae'])} | {_fmt(dw1['within_025'], pct=True)} | "
+            f"{_fmt(dwm['mae'])} | {_fmt(dwm['within_025'], pct=True)} | "
+            f"{_fmt(all_p['mae'])} | {_fmt(all_p['p95'])} |"
         )
 
     out_json_path = Path(out_json)
@@ -327,8 +334,8 @@ def compare_arm_reports(
         ax0.set_ylabel("Mean |residual| (wraps, lower is better)", fontsize=9.5, color="#111827")
         ax0.set_title("(a) Villa Internal Residual (iter 4000)", fontsize=11, fontweight="bold", pad=22, color="#111827")
     else:
-        p50s = [float(r["all_pairs"]["p50"]) for r in reports]
-        p95s = [float(r["all_pairs"]["p95"]) for r in reports]
+        p50s = [float(r["all_pairs"]["p50"]) if r["all_pairs"]["p50"] is not None else 0.0 for r in reports]
+        p95s = [float(r["all_pairs"]["p95"]) if r["all_pairs"]["p95"] is not None else 0.0 for r in reports]
         b1 = ax0.bar(x - w / 2, p50s, width=w, color="#0072B2", edgecolor="white", linewidth=0.6, label="All pairs p50", zorder=3)
         b2 = ax0.bar(x + w / 2, p95s, width=w, color="#D55E00", edgecolor="white", linewidth=0.6, label="All pairs p95", zorder=3)
         ymax0 = max(max(p50s), max(p95s), 1e-3)

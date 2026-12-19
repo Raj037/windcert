@@ -84,3 +84,47 @@ def test_export_relative_windings_json_schema(tmp_path) -> None:
     assert [p["wind_a"] for p in pts] == [0.0, 1.0, 2.0, 3.0]
     # Verify XYZ order (first point x = 100 + 30*1 = 130, y = 100, z = 50)
     np.testing.assert_allclose(pts[0]["p"], [130.0, 100.0, 50.0], atol=1e-5)
+
+
+def test_verify_store_rejects_nan_and_zero_length_steps(tmp_path) -> None:
+    import hashlib
+    from windcert.export import _canonical_digest
+
+    segs = _sample_segments()
+    z_to_umb = interp1d([0.0, 1000.0], [[100.0, 100.0], [100.0, 100.0]], axis=0, fill_value="extrapolate")
+
+    def _tamper_and_resign(store_dir, fname: str, fn) -> None:
+        arr_path = store_dir / "shard_0000" / fname
+        arr = np.load(arr_path).copy()
+        fn(arr)
+        np.save(arr_path, arr)
+        raw = arr_path.read_bytes()
+        mpath = store_dir / "manifest.json"
+        m = json.loads(mpath.read_text())
+        key = fname.removesuffix(".npy")
+        m["shards"][0]["arrays"][key]["sha256"] = hashlib.sha256(raw).hexdigest()
+        m["shards"][0]["arrays"][key]["size_bytes"] = len(raw)
+        m.pop("fingerprint", None)
+        m["fingerprint"] = _canonical_digest(m)
+        mpath.write_text(json.dumps(m, indent=2, sort_keys=True) + "\n")
+
+    # 1) NaN ray origin must fail verification even with valid SHA-256 & manifest fingerprint
+    s_nan = tmp_path / "wic_nan_origin"
+    export_winding_inference_crossings(segs, s_nan)
+    _tamper_and_resign(s_nan, "ray_origin_zyx.npy", lambda a: a.__setitem__((0, 0), np.nan))
+    with pytest.raises(ValueError, match="non-finite"):
+        verify_winding_inference_store(s_nan, z_to_umbilicus_yx=z_to_umb)
+
+    # 2) Zero-length ray step must fail verification even with valid SHA-256 & manifest fingerprint
+    s_zero = tmp_path / "wic_zero_step"
+    export_winding_inference_crossings(segs, s_zero)
+    _tamper_and_resign(s_zero, "ray_step_zyx.npy", lambda a: a.__setitem__(0, [0.0, 0.0, 0.0]))
+    with pytest.raises(ValueError, match="zero-length"):
+        verify_winding_inference_store(s_zero, z_to_umbilicus_yx=z_to_umb)
+
+    # 3) NaN umbilicus trend must NOT silently pass as outward (+1.0)
+    s_nan_umb = tmp_path / "wic_nan_umb"
+    export_winding_inference_crossings(segs, s_nan_umb)
+    z_to_nan = lambda z: np.full((len(z), 2), np.nan, dtype=np.float64)
+    with pytest.raises(ValueError, match="non-finite"):
+        verify_winding_inference_store(s_nan_umb, z_to_umbilicus_yx=z_to_nan)

@@ -81,9 +81,17 @@ def ray_orientation(
 
     t_first = crossing_t[first[rays]]
     t_last = crossing_t[last[rays]]
+    if np.any(t_last < t_first):
+        raise ValueError("crossing_t must be non-decreasing per ray in ray_orientation")
     span = (t_last - t_first) * np.linalg.norm(step[rays], axis=-1)
-    trend = (radius(t_last) - radius(t_first)) / np.maximum(span, 1e-9)
-    sign[rays[trend < INWARD_RAY_TREND]] = -1.0
+    r_first = radius(t_first)
+    r_last = radius(t_last)
+    if not (np.isfinite(r_first).all() and np.isfinite(r_last).all() and np.isfinite(span).all()):
+        sign[rays[~(np.isfinite(r_first) & np.isfinite(r_last) & np.isfinite(span))]] = np.nan
+    trend = (r_last - r_first) / np.maximum(span, 1e-9)
+    valid_trend = np.isfinite(trend) & (span > 1e-9)
+    sign[rays[valid_trend & (trend < INWARD_RAY_TREND)]] = -1.0
+    sign[rays[~valid_trend]] = np.nan
     return sign
 
 
@@ -207,6 +215,14 @@ def verify_winding_inference_store(
         if len(sw) != len(orig):
             raise ValueError(f"seed/ray counts disagree in {sroot}")
         loc_off = _load_and_verify_array(sroot, arrays["crossing_offsets"], verify=True)
+        if orig.ndim != 2 or orig.shape[1] != 3 or stp.shape != orig.shape:
+            raise ValueError(f"ray_origin_zyx/ray_step_zyx must both have shape (N, 3) in {sroot}")
+        if loc_off.ndim != 1 or len(loc_off) != len(orig) + 1 or int(loc_off[0]) != 0 or np.any(np.diff(loc_off) < 0):
+            raise ValueError(f"invalid per-shard crossing_offsets in {sroot}")
+        if int(loc_off[-1]) != len(ct) or len(ct) != len(cl):
+            raise ValueError(f"per-shard crossing counts disagree in {sroot}")
+        if len(sw) > 0 and not np.isfinite(sw).all():
+            raise ValueError(f"seed_winding contains non-finite values in {sroot}")
         origins.append(orig)
         steps.append(stp)
         ts.append(ct)
@@ -222,14 +238,29 @@ def verify_winding_inference_store(
 
     if len(offset_np) != len(origin_np) + 1:
         raise ValueError("ray/offset counts disagree")
+    if len(offset_np) == 0 or int(offset_np[0]) != 0 or np.any(np.diff(offset_np) < 0):
+        raise ValueError("crossing offsets must start at 0 and be non-decreasing")
     if int(offset_np[-1]) != len(t_np) or len(t_np) != len(lvl_np):
         raise ValueError("crossing counts disagree")
     if int(manifest["num_rays"]) != len(origin_np) or int(manifest["num_crossings"]) != len(t_np):
         raise ValueError("manifest summary counts disagree")
 
+    if len(origin_np) > 0:
+        if not np.isfinite(origin_np).all():
+            raise ValueError("ray_origin_zyx contains non-finite values")
+        if not np.isfinite(step_np).all():
+            raise ValueError("ray_step_zyx contains non-finite values")
+        step_norms = np.linalg.norm(step_np.astype(np.float64), axis=1)
+        if np.any(step_norms <= 1e-8):
+            raise ValueError("ray_step_zyx contains zero-length or degenerate steps")
+    if len(t_np) > 0 and not np.isfinite(t_np).all():
+        raise ValueError("crossing_t contains non-finite values")
+
     inward_count = 0
     if z_to_umbilicus_yx is not None:
         orient = ray_orientation(origin_np, step_np, t_np, offset_np, z_to_umbilicus_yx)
+        if not np.isfinite(orient).all():
+            raise ValueError("ray orientation contains non-finite values")
         inward_count = int((orient < 0).sum())
 
     return {
