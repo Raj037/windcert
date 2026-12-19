@@ -12,7 +12,10 @@ Instead of trusting unconstrained neural winding-field regressions—which skip 
 
 1. **Held-out `PHercParis4` Test Benchmark (178 chains, 507 multi-wrap chords, `z ∈ [10652.4, 17252.6]`):**
    - Cuts multi-wrap (`dw ∈ [2, 10]`) skip rate by **4.9×** (`2.34%` in unconstrained `M0` → **`0.47%`** in `M3`).
-   - Raises consecutive (`dw = 1`) exact accuracy to **`99.2%`** (`0.0%` skip rate), multi-wrap (`dw ∈ [2, 10]`) exact accuracy to **`96.9%`** (MAE **`0.031`** wraps), and segment purity (all steps in a segment exact) from `95.8%` to **`97.6%`**.
+   - Improves accuracy on retained constraints while trading off coverage:
+     - `dw = 1`: **`99.2%`** exact accuracy (`0.0%` skip rate) at **`52.3%` coverage** (down from `65.0%` in unconstrained `M0`).
+     - `dw ∈ [2, 10]`: **`96.9%`** exact accuracy, **`0.47%`** skip rate, MAE **`0.031`** wraps, at **`45.4%` coverage** (down from `66.5%` in `M0`).
+     - Segment purity (all steps in a segment exact): `95.8%` → **`97.6%`**.
    - Runs in **`2.60 s`** algorithm time on an Apple M1 CPU (`257.8 MB` peak RSS).
 2. **Audit of Official `PHercParis4` `winding_inference` Store (`winding_inference_crossings` v1):**
    - Auditing `s3://vesuvius-challenge-open-data/PHercParis4/representations/spiral/20260411134726-spiral-dataset-20261019084150/winding_inference` (`1,147,551` rays / `22,706,484` crossings) identifies **`4,850` inward rays (`0.42%`)** (`ray_dir · u_dir < 0`).
@@ -22,7 +25,8 @@ Instead of trusting unconstrained neural winding-field regressions—which skip 
 4. **Generalization Across 4 Scrolls with Zero Re-Training (`num_inward_rays == 0`):**
    - Runs cleanly on `PHercParis4`, `PHerc0125`, `PHerc0332` (3-slice 3D run), and `PHerc0800` in fit-level working coordinates (`coordinate_scale_to_base = 1.0`) under `1.04 GB` peak RSS.
 5. **Drop-In `ScrollPrize/villa` `fit_spiral.py` A100 GPU Integration (`PHercParis4`, `z ∈ [15000, 16000)`, 4,000 steps):**
-   - All 3 arms (`arm_a_official_raw`, `arm_b_official_windcert`, `arm_c_pure_windcert`) ran end-to-end inside upstream `fit_spiral.py` with `0` non-finite gradient steps, improving `total_loss` (`7.014` → **`5.730`**), `sym_dirichlet` distortion (`4.687` → **`3.800`**), valid relative-pair fraction (`20.0%` → **`58.6%`**), and internal relative-pair residual (`0.1900` → **`0.0134`**, **14.1× lower**). See Section 5 below for the full table and sparse-Z coverage note.
+   - All 3 arms (`arm_a_official_raw`, `arm_b_official_windcert`, `arm_c_pure_windcert`) ran end-to-end inside upstream `fit_spiral.py` with `0` non-finite gradient steps, improving **internal** optimization metrics (`total_loss` `7.014` → **`5.730`**, `sym_dirichlet` distortion `4.687` → **`3.800`**, valid relative-pair fraction `20.0%` → **`58.6%`**, internal relative-pair residual `0.1900` → **`0.0134`**, **14.1× lower**).
+   - **Trade-off / negative held-out result:** Under the sparse 11-Z-band (`z_stride=100`, ~56× fewer rays) Colab setup, **held-out ground-truth error worsened** on the 2,189 held-out GT pairs (`dw = 1` MAE `0.3096` → `0.3656` [Arm B] / `0.3493` [Arm C]; all-pairs MAE `0.6764` → `0.9076` [Arm B] / `0.8526` [Arm C]). See Section 5 below for the full table and sparse-Z coverage note.
 
 ---
 
