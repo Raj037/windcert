@@ -620,6 +620,14 @@ def main() -> None:
         print(json.dumps(res, indent=2))
     elif args.cmd == "certify":
         t0 = time.perf_counter()
+        # Fail closed on non-finite coords, zero-length steps, bad shapes, or corrupt hashes/offsets.
+        # z_to_umbilicus_yx is intentionally omitted here so raw stores with inward rays can be audited/flipped.
+        verify_winding_inference_store(args.store)
+        z_chunk = max(1, int(args.z_chunk))
+        if 0 < int(args.z_stride) < z_chunk:
+            raise ValueError(
+                "z_stride must be 0 or >= z_chunk to avoid overlapping bands and duplicate rays"
+            )
         store = load_winding_inference_store(args.store)
         reader = ScrollReader(args.scroll, cache_root=args.cache_root)
         orient = ray_orientation(
@@ -643,7 +651,6 @@ def main() -> None:
         if len(sel_all) == 0:
             raise RuntimeError("No rays match requested z-range and z-span filter")
 
-        z_chunk = max(1, int(args.z_chunk))
         segs: list[CertifiedSegment] = []
         if int(args.z_stride) > 0:
             half_w = 0.5 * z_chunk
@@ -708,6 +715,10 @@ def main() -> None:
         wic_dir = export_winding_inference_crossings(segs, out_root / "winding_inference_crossings", coordinate_scale_to_base=1.0)
         export_relative_windings_json(segs, out_root / "relative_windings.json", coordinate_scale=1.0)
         ver = verify_winding_inference_store(wic_dir, z_to_umbilicus_yx=reader.z_to_umbilicus_yx)
+        if ver["num_inward_rays"] != 0:
+            raise RuntimeError(
+                f"Certified export unexpectedly contains {ver['num_inward_rays']} inward rays"
+            )
         print(json.dumps({"wall_seconds": round(time.perf_counter() - t0, 2), **ver}, indent=2))
 
 

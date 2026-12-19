@@ -561,15 +561,21 @@ def print_summary_table(summary: dict) -> None:
     )
     print(header)
     print("-" * len(header))
+    def _fmt_pct(val: float | None, width: int) -> str:
+        return f"{'N/A':>{width}}" if val is None else f"{val * 100:>{width - 1}.1f}%"
+
+    def _fmt_num(val: float | None, width: int) -> str:
+        return f"{'N/A':>{width}}" if val is None else f"{val:>{width}.3f}"
+
     for mode, m in summary["modes"].items():
         c1 = m["consecutive_dw1"]
         cm = m["multi_wrap_dw2_10"]
         sp = m["segment_purity"]
         print(
             f"{mode:<5} {m['emitted_segments']:>5} "
-            f"{c1['coverage']*100:>8.1f}% {c1['exact_acc']*100:>8.1f}% {c1['skip_rate']*100:>9.1f}% "
-            f"{cm['coverage']*100:>9.1f}% {cm['exact_acc']*100:>9.1f}% {cm['skip_rate']*100:>10.1f}% "
-            f"{cm['mae']:>6.3f} {sp['exact_segment_rate']*100:>7.1f}%"
+            f"{_fmt_pct(c1['coverage'], 9)} {_fmt_pct(c1['exact_acc'], 9)} {_fmt_pct(c1['skip_rate'], 10)} "
+            f"{_fmt_pct(cm['coverage'], 10)} {_fmt_pct(cm['exact_acc'], 10)} {_fmt_pct(cm['skip_rate'], 11)} "
+            f"{_fmt_num(cm['mae'], 6)} {_fmt_pct(sp['exact_segment_rate'], 8)}"
         )
 
 

@@ -124,8 +124,11 @@ def link_transverse_crossings(
     surf7 = slab.sample_surface(flat7_in).reshape(n_in, 7)
     cos7 = slab.sample_cos(flat7_in).reshape(n_in, 7)
 
-    bridge_ok = (np.min(cos7, axis=1) >= cfg.bridge_cos_min) & (
-        (np.mean(surf7, axis=1) >= cfg.bridge_surf_min) | (np.mean(cos7, axis=1) >= 0.25)
+    bridge_finite = np.isfinite(cos7).all(axis=1) & np.isfinite(surf7).all(axis=1)
+    bridge_ok = (
+        bridge_finite
+        & (np.min(cos7, axis=1) >= cfg.bridge_cos_min)
+        & ((np.mean(surf7, axis=1) >= cfg.bridge_surf_min) | (np.mean(cos7, axis=1) >= 0.25))
     )
     if not np.any(bridge_ok):
         return {}
@@ -139,7 +142,7 @@ def link_transverse_crossings(
     n_a, n_b = n_ab[:n_in], n_ab[n_in:]
     va, vb = n_val_ab[:n_in], n_val_ab[n_in:]
     ncos = np.abs(np.sum(n_a * n_b, axis=1))
-    norm_ok = (~(va & vb)) | (ncos >= cfg.min_normal_cos)
+    norm_ok = (~(va & vb)) | (np.isfinite(ncos) & (ncos >= cfg.min_normal_cos))
     if not np.any(norm_ok):
         return {}
 
@@ -183,7 +186,11 @@ def link_transverse_crossings(
         return {}
 
     cost_matrix = np.full((ka, kb), np.inf, dtype=np.float64)
-    cost_matrix[ii[idx_final], jj[idx_final]] = rshift_cand[idx_final] + 2.0 * dphi_pen[final_ok]
+    cand_cost = rshift_cand[idx_final] + 2.0 * dphi_pen[final_ok]
+    finite_cost = np.isfinite(cand_cost)
+    if not np.any(finite_cost):
+        return {}
+    cost_matrix[ii[idx_final[finite_cost]], jj[idx_final[finite_cost]]] = cand_cost[finite_cost]
 
     # Enforce mutual nearest-neighbor 1-to-1 bijection
     matches: dict[int, int] = {}

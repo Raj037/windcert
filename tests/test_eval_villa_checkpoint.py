@@ -116,3 +116,44 @@ def test_summarize_pair_errors_zero_valid_returns_unscored_none() -> None:
     assert res["scored"] is False
     for k in ("mae", "rmse", "p50", "p95", "within_025", "within_050"):
         assert res[k] is None
+
+
+def test_extract_heldout_gt_pairs_skips_nan_and_compare_handles_none_mae(tmp_path: Path) -> None:
+    gt = {
+        "collections": {
+            "with_nan": {
+                "name": "chain_nan",
+                "points": {
+                    "0": {"p": [100.0, 200.0, 15100.0], "wind_a": 1.0},
+                    "1": {"p": [120.0, 200.0, 15100.0], "wind_a": float("nan")},
+                    "2": {"p": [140.0, 200.0, 15100.0], "wind_a": 2.0},
+                    "3": {"p": [float("nan"), 200.0, 15100.0], "wind_a": 3.0},
+                },
+            }
+        }
+    }
+    gt_path = tmp_path / "relative_windings_nan.json"
+    gt_path.write_text(json.dumps(gt))
+    pairs = extract_heldout_gt_pairs(gt_path, z_begin=15000.0, z_end=16000.0)
+    assert pairs.pairs_zyx.shape == (1, 2, 3)
+    np.testing.assert_allclose(pairs.dw_gt, [1.0])
+
+    unscored = summarize_pair_errors(
+        np.array([1.0], dtype=np.float64),
+        np.array([1.0], dtype=np.float64),
+        np.array([False], dtype=bool),
+    )
+    rep = {
+        "arm_name": "official_raw",
+        "completed_iterations": 100,
+        "dr_per_winding_fitted": 20.0,
+        "dw1": unscored,
+        "dw2_10": unscored,
+        "all_pairs": unscored,
+        "metrics_history": [],
+    }
+    out_json = tmp_path / "merged_none.json"
+    out_fig = tmp_path / "compare_none.png"
+    merged = compare_arm_reports([rep], out_json=out_json, out_figure=out_fig)
+    assert merged["arms"][0]["dw1"]["scored"] is False
+    assert out_fig.is_file()

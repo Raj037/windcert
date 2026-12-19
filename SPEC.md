@@ -9,8 +9,8 @@ Instead of relying on single-ray peak counting (which suffers from sheet skips i
 3. **Transverse 2D/3D Plaquette Holonomy Certification**: casting parallel ray bundles, linking adjacent crossings along continuous high-probability sheet ridges, and accepting only radial steps supported by zero-holonomy elementary 4-cycles with zero conflicting cycles.
 
 Success looks like:
-- Strictly reducing sheet-skip and multi-wrap $\Delta w$ errors on held-out `PHercParis4` `spiral-input` ground truth (`relative_windings.json`) compared to single-ray baselines (`M0`, `M1`, `M2`).
-- Exporting byte-exact `winding_inference_crossings` v1 stores (verified against `ScrollPrize/villa/spiral-fitting/winding_supervision.py` schema & `ray_orientation == +1`) and VC3D `relative_windings.json` files.
+- Reducing sheet-skip and multi-wrap $\Delta w$ errors among retained constraints on held-out `PHercParis4` `spiral-input` ground truth (`relative_windings.json`) compared to single-ray baselines (`M0`, `M1`, `M2`), while explicitly reporting the coverage-vs-accuracy trade-off and any downstream `fit_spiral.py` trade-offs.
+- Exporting byte-exact `winding_inference_crossings` v1 stores (verified against `ScrollPrize/villa/spiral-fitting/winding_supervision.py` schema & `ray_orientation == +1`, failing closed on non-finite coordinates, zero-length steps, or corrupt offsets) and VC3D `relative_windings.json` files.
 - Streaming thin slabs from `s3://vesuvius-challenge-open-data/` on an 8 GB Apple M1 Mac without loading full 3D volumes into RAM.
 
 ## Authoritative Sources
@@ -40,6 +40,10 @@ Success looks like:
 - Empirical calibration: `.venv/bin/python scripts/calibrate_paris4.py`
 - Run ablation benchmark: `.venv/bin/python -m windcert.eval --scroll PHercParis4 --split test`
 - Generate & export constraints: `.venv/bin/python -m windcert.cli --scroll PHercParis4 --z-start <z0> --z-end <z1> --out outputs/<run>`
+- Audit/certify existing store: `.venv/bin/python -m windcert.certify_store certify --scroll <SCROLL> --store <STORE_DIR> --z-min <z0> --z-max <z1> --out outputs/<run>`
+- Official store benchmark: `.venv/bin/python -m windcert.certify_store benchmark-official --audit-z 11500 --audit-max-rays 400`
+- Evaluate `fit_spiral.py` checkpoint vs held-out GT: `.venv/bin/python scripts/eval_villa_checkpoint.py ...`
+- Unwrap contour evaluation proxy: `.venv/bin/python -m windcert.unwrap_eval ...`
 
 ## Project Structure
 ```text
@@ -58,13 +62,17 @@ windcert/
 │   ├── holonomy.py     # Transverse ridge linking & 2D/3D plaquette holonomy certification
 │   ├── export.py       # winding_inference_crossings v1 + relative_windings.json + verifier
 │   ├── eval.py         # M0/M1/M2/M3 ablation evaluator & diagnostic figure generator
+│   ├── certify_store.py # External winding_inference_crossings auditor, holonomy certifier & official benchmark
+│   ├── unwrap_eval.py  # Unwrap contour / in-sample pair proxy evaluator
 │   └── cli.py          # End-to-end CLI entrypoint
 ├── scripts/
-│   └── calibrate_paris4.py
+│   ├── calibrate_paris4.py
+│   └── eval_villa_checkpoint.py # Pure-Python held-out GT scorer & 3-arm comparison plotter
 ├── tests/
 │   ├── test_lasagna_decode.py
 │   ├── test_synthetic_holonomy.py
-│   └── test_export_contract.py
+│   ├── test_export_contract.py
+│   └── test_eval_villa_checkpoint.py
 ├── data/               # Gitignored: GT JSONs & cached S3 chunks
 └── outputs/            # Gitignored: ablation reports, figures, exported stores
 ```
@@ -103,5 +111,5 @@ def decode_lasagna_normal_zyx(nx_u8: np.ndarray, ny_u8: np.ndarray) -> tuple[np.
 ## Success Criteria
 1. All unit & synthetic holonomy tests pass (`pytest -v`).
 2. Calibration on `PHercParis4` confirms coordinate alignment and `grad_mag` $\Delta\Phi \approx 1.0$ per wrap.
-3. On held-out `PHercParis4` GT chains, `M3` (`WindCert`) reduces sheet-skip / integer $\Delta w$ errors compared to `M0`–`M2` while maintaining practical coverage and `num_inward_rays == 0`.
-4. Exports pass strict `winding_inference_crossings` v1 and `relative_windings.json` contract checks.
+3. On held-out `PHercParis4` GT chains, `M3` (`WindCert`) reduces sheet-skip / integer $\Delta w$ errors among retained constraints compared to `M0`–`M2` while explicitly disclosing the accompanying coverage drop and maintaining `num_inward_rays == 0`.
+4. Exports pass strict `winding_inference_crossings` v1 and `relative_windings.json` contract checks (including finiteness, non-zero step length, and checksum verification).

@@ -67,13 +67,13 @@ def extract_heldout_gt_pairs(
         in_range = (pts_zyx[:, 0] >= float(z_begin)) & (pts_zyx[:, 0] < float(z_end))
         n = len(pts_zyx)
         for i in range(n):
-            if not in_range[i]:
+            if not in_range[i] or not np.isfinite(pts_zyx[i]).all():
                 continue
             for j in range(i + 1, n):
-                if not in_range[j]:
+                if not in_range[j] or not np.isfinite(pts_zyx[j]).all():
                     continue
                 dw = float(winds[j] - winds[i])
-                if dw <= 0.0:
+                if not np.isfinite(dw) or dw <= 0.0:
                     continue
                 if dw > float(max_dw):
                     continue
@@ -375,14 +375,17 @@ def compare_arm_reports(
     # Panel (c): Held-out PHercParis4 GT error (dw=1 and dw in [2,10])
     ax2 = axes[2]
     _style_ax(ax2)
-    dw1_mae = [float(r["dw1"]["mae"]) for r in reports]
-    dwm_mae = [float(r["dw2_10"]["mae"]) for r in reports]
+    dw1_raw = [r["dw1"]["mae"] for r in reports]
+    dwm_raw = [r["dw2_10"]["mae"] for r in reports]
+    dw1_mae = [float(v) if v is not None else 0.0 for v in dw1_raw]
+    dwm_mae = [float(v) if v is not None else 0.0 for v in dwm_raw]
     b1 = ax2.bar(x - w / 2, dw1_mae, width=w, color="#0072B2", edgecolor="white", linewidth=0.6, label="dw = 1 MAE", zorder=3)
     b2 = ax2.bar(x + w / 2, dwm_mae, width=w, color="#009E73", edgecolor="white", linewidth=0.6, label="dw in [2, 10] MAE", zorder=3)
     ymax2 = max(max(dw1_mae), max(dwm_mae), 1e-3)
     ax2.set_ylim(0.0, ymax2 * 1.32)
-    for bar, val in list(zip(b1, dw1_mae)) + list(zip(b2, dwm_mae)):
-        ax2.text(bar.get_x() + bar.get_width() / 2, val + ymax2 * 0.025, f"{val:.3f}", ha="center", va="bottom", fontsize=8.2, color="#111827")
+    for bar, raw_v, val in list(zip(b1, dw1_raw, dw1_mae)) + list(zip(b2, dwm_raw, dwm_mae)):
+        lbl_txt = f"{val:.3f}" if raw_v is not None else "N/A"
+        ax2.text(bar.get_x() + bar.get_width() / 2, val + ymax2 * 0.025, lbl_txt, ha="center", va="bottom", fontsize=8.2, color="#111827")
     ax2.set_xticks(x)
     ax2.set_xticklabels(labels, fontsize=8.5)
     ax2.set_ylabel("Held-out MAE (wraps, lower is better)", fontsize=9.5, color="#111827")

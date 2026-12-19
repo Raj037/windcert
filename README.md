@@ -11,12 +11,12 @@ Instead of trusting unconstrained neural winding-field regressions—which skip 
 ## Key Results at a Glance
 
 1. **Held-out `PHercParis4` Test Benchmark (178 chains, 507 straight chords, `z ∈ [10652.4, 17252.6]`):**
-   - Cuts multi-wrap (`dw ∈ [2, 10]`) skip rate by **4.9×** (`2.34%` in unconstrained `M0` → **`0.47%`** in `M3`).
-   - Raises multi-wrap exact accuracy vs unconstrained `M0` while trading off coverage (on `dw=1`, exact accuracy is `99.20%` vs `M0` `99.23%`; on `dw∈[2,10]`, `M3` `96.88%` trails `M1` `97.15%` and `M2` `97.05%` slightly while achieving the lowest skip rate `0.47%` and highest segment purity `97.6%`):
-     - `dw = 1`: **`99.2%`** exact accuracy (`0.0%` skip rate) at **`52.3%` coverage** (down from `65.0%` in unconstrained `M0`).
-     - `dw ∈ [2, 10]`: **`96.9%`** exact accuracy, **`0.47%`** skip rate, MAE **`0.031`** wraps, at **`45.4%` coverage** (down from `66.5%` in `M0`).
-     - Segment purity (all steps in a segment exact): `95.8%` → **`97.6%`**.
-   - Runs in **`2.60 s`** algorithm time on an Apple M1 CPU (`257.8 MB` peak RSS).
+   - Cuts multi-wrap (`dw ∈ [2, 10]`) skip rate by **4.9×** (`1.99%` in unconstrained `M0` → **`0.41%`** in `M3`).
+   - Raises multi-wrap exact accuracy vs unconstrained `M0` while trading off coverage (on `dw=1`, `M3` exact accuracy is `99.15%` vs `M0` `98.87%`; on `dw∈[2,10]`, `M3` `97.11%` / MAE `0.029` trails `M2` slightly at `97.29%` / MAE `0.027` and ties `M1` on MAE `0.029`, while achieving the lowest skip rate `0.41%` and highest segment purity `97.6%`):
+     - `dw = 1`: **`99.2%`** exact accuracy (`0.9915`, `0.0%` skip rate) at **`58.8%` coverage** (down from `74.2%` in unconstrained `M0`).
+     - `dw ∈ [2, 10]`: **`97.1%`** exact accuracy (`0.9711`), **`0.41%`** skip rate, MAE **`0.029`** wraps, at **`51.5%` coverage** (down from `78.2%` in `M0`).
+     - Segment purity (all steps in a segment exact): `95.3%` → **`97.6%`**.
+   - Runs in **`1.564 s`** algorithm time on an Apple M1 CPU (`7.8 s` total warm-cache wall time, `256.7 MB` peak RSS).
 2. **Audit of Official `PHercParis4` `winding_inference` Store (`winding_inference_crossings` v1):**
    - Auditing `s3://vesuvius-challenge-open-data/PHercParis4/representations/spiral/20260411134726-spiral-dataset-20261019084150/winding_inference` (`1,147,551` rays / `22,706,484` crossings) identifies **`4,850` inward rays (`0.42%`)** (`ray_dir · u_dir < 0`).
    - On an 81-ray planar slice (`z = 11500 ± 3`), only **`51.3%`** (`769 / 1499`) of official raw ray steps satisfy local physical crossing checks (`M1/M2`), and only **`153`** (`10.2%` of raw, `19.9%` of local-valid) survive strict 2D `surface_m7` transverse holonomy (`616` rejected by topological loop defects).
@@ -59,16 +59,18 @@ Human-annotated chains from `dl.ash2txt.org/datasets/spiral_datasets/PHercParis4
 
 | Split | Mode | Emitted Segs | `dw=1` Cov / Exact | `dw∈[2,10]` Cov / Exact | `dw∈[2,10]` Skip Rate | `dw∈[2,10]` MAE | Seg Purity (All Exact) |
 |---|---|---|---|---|---|---|---|
-| **Dev** | `M0` | 228 | 55.9% / 99.3% | 54.9% / 92.9% | 3.7% | 0.085 | 95.5% |
-| **Dev** | `M1` | 215 | 49.7% / 99.5% | 41.0% / 97.0% | 0.9% | 0.030 | 98.4% |
-| **Dev** | `M2` | 215 | 49.7% / 99.5% | 41.0% / 97.0% | 0.9% | 0.030 | 98.4% |
-| **Dev** | **`M3`** | **209** | **47.9% / 99.7%** | **37.7% / 98.7%** | **0.0%** | **0.013** | **99.5%** |
-| **Test** | `M0` | 422 | 65.0% / 99.2% | 66.5% / 95.2% | 2.34% | 0.048 | 95.8% |
-| **Test** | `M1` | 395 | 56.6% / 99.3% | 52.3% / 97.2% | 0.5% | 0.029 | 97.5% |
-| **Test** | `M2` | 393 | 56.2% / 99.2% | 50.5% / 97.0% | 0.6% | 0.029 | 97.5% |
-| **Test** | **`M3`** | **369** | **52.3% / 99.2%** | **45.4% / 96.9%** | **0.47%** | **0.031** | **97.6%** |
+| **Dev** | `M0` | 265 | 69.0% / 99.4% | 75.6% / 94.8% | 2.7% | 0.062 | 96.2% |
+| **Dev** | `M1` | 252 | 62.3% / 99.6% | 59.1% / 97.9% | 0.7% | 0.021 | 98.7% |
+| **Dev** | `M2` | 252 | 62.3% / 99.6% | 59.1% / 97.9% | 0.7% | 0.021 | 98.7% |
+| **Dev** | **`M3`** | **246** | **60.2% / 99.8%** | **55.3% / 99.1%** | **0.0%** | **0.009** | **99.5%** |
+| **Test** | `M0` | 467 | 74.2% / 98.9% | 78.2% / 94.1% | 1.99% | 0.064 | 95.3% |
+| **Test** | `M1` | 442 | 64.1% / 99.0% | 59.7% / 97.2% | 0.5% | 0.029 | 96.8% |
+| **Test** | `M2` | 440 | 63.5% / 99.1% | 57.6% / 97.3% | 0.5% | 0.027 | 97.3% |
+| **Test** | **`M3`** | **415** | **58.8% / 99.2%** | **51.5% / 97.1%** | **0.41%** | **0.029** | **97.6%** |
 
-Dev benchmark runtime: `3.57 s` (`385.0 MB` RSS). Test benchmark runtime: `236.01 s` including cold S3 slab streaming (`2.60 s` pure `M3` algo time, `257.8 MB` RSS).
+Dev benchmark runtime: `4.95 s` warm-cache (`342.1 MB` RSS). Test benchmark runtime: `7.8 s` warm-cache (`1.564 s` pure `M3` algo time, `256.7 MB` RSS). Export verification on `test`: `415` rays, `1,287` crossings, `0` inward rays.
+
+> **Corrections (2026-12-19):** The `PHercParis4` ablation above was re-run after fixing an `eval.py` bug where a disconnected per-chord slab loop skipped chords of 3D chains (`z_span > 16`). Previously published numbers are superseded. With all 291 `dev` / 507 `test` chords evaluated, coverage increased across all modes (`M0`–`M3`). Qualitative conclusions still hold: `M3` achieves the lowest skip rate and highest segment purity while trading off coverage vs `M0`–`M2`.
 
 ![PHercParis4 held-out test comparison](docs/figures/phercparis4_test_compare_1.png)
 
@@ -77,7 +79,7 @@ Dev benchmark runtime: `3.57 s` (`385.0 MB` RSS). Test benchmark runtime: `236.0
 Using `windcert.certify_store benchmark-official`, we compared `windcert` against the published `s3://vesuvius-challenge-open-data/PHercParis4/representations/spiral/20260411134726-spiral-dataset-20261019084150/winding_inference` store (`winding_inference_crossings` v1, sharded `.npy` + `manifest.json`):
 - **Global Store Audit:** `1,147,551` rays, `22,706,484` crossings, **`4,850` inward rays (`0.42%`)**.
 - **Unguided Planar Slice (`z = 11500 ± 3`, 81 rays):** Out of `1,499` official raw steps, `769` passed `M1/M2` local validation, **`616` failed 2D holonomy**, and **`153`** survived into the certified store (`88` split segments, `241` crossings, `0` inward rays, fingerprint `186cc64f...`).
-- **Held-Out Test Matched Rays:** Only `5` official rays intersected `≥ 2` held-out test GT points (1 of which was an inward ray); `windcert`'s unguided/chord certification delivers `52.3%` `dw=1` coverage at `99.2%` exact accuracy.
+- **Held-Out Test Matched Rays:** Only `5` official rays intersected `≥ 2` held-out test GT points (1 of which was an inward ray); `windcert`'s unguided/chord certification delivers `58.8%` `dw=1` coverage at `99.2%` exact accuracy (`0.9915`). (With `covered == 0` on multi-wrap pairs, official raw/certified multi-wrap error metrics are reported as unscored `null` rather than `0.0`.)
 
 ### 3. Downstream Proof: Raw-CT Unwrapping & Fiber Visibility (`M0` vs `M3`)
 

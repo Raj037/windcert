@@ -5,8 +5,8 @@ from __future__ import annotations
 import numpy as np
 from scipy.interpolate import interp1d
 
-from windcert.crossings import CrossingConfig, detect_crossings_on_ray
-from windcert.holonomy import HolonomyConfig, certify_ray_with_holonomy
+from windcert.crossings import CrossingConfig, RayCrossings, detect_crossings_on_ray
+from windcert.holonomy import HolonomyConfig, certify_ray_with_holonomy, link_transverse_crossings
 from windcert.io import SlabData
 
 
@@ -189,3 +189,45 @@ def test_double_peak_split_rejected_and_compressed_gap_isolated() -> None:
         # Ensure no certified step crosses the invalid gap x=102..110
         for a, b in zip(seg.pts_zyx[:-1, 2], seg.pts_zyx[1:, 2]):
             assert not (a <= 101.0 and b >= 111.0)
+
+
+def test_link_transverse_crossings_ignores_nan_bridge_fields() -> None:
+    slab = _make_synthetic_spiral_slab()
+    # Inject NaN into cos_field and surface_prob along the transverse bridge around wrap 2 (x=64)
+    slab.cos_field[:, 72:88, 60:68] = np.nan
+    slab.surface_prob[:, 72:88, 60:68] = np.nan
+    u = np.array([0.0, 0.0, 1.0])
+    ray_a = detect_crossings_on_ray(slab, np.array([3.0, 80.0, 36.0]), u, t_max=96.0, cfg=CrossingConfig(mode="M3"))
+    ray_b = detect_crossings_on_ray(slab, np.array([3.0, 84.0, 36.0]), u, t_max=96.0, cfg=CrossingConfig(mode="M3"))
+    # Even if an artificial crossing sits at the NaN region, bridge must NOT match it
+    nan_pt = np.array([[3.0, 80.0, 64.0]], dtype=np.float64)
+    nan_pt_b = np.array([[3.0, 84.0, 64.0]], dtype=np.float64)
+    ra_nan = RayCrossings(
+        ray_id=0,
+        origin_zyx=ray_a.origin_zyx,
+        unit_dir_zyx=u,
+        t_crossings=np.array([28.0]),
+        pts_zyx=nan_pt,
+        peak_scores=np.array([1.0], dtype=np.float32),
+        peak_cos=np.array([1.0], dtype=np.float32),
+        step_valid=np.zeros((0,), dtype=bool),
+        step_dphi=np.zeros((0,), dtype=np.float32),
+        step_cos_min=np.zeros((0,), dtype=np.float32),
+        step_normal_dot=np.zeros((0,), dtype=np.float32),
+        step_reason=[],
+    )
+    rb_nan = RayCrossings(
+        ray_id=1,
+        origin_zyx=ray_b.origin_zyx,
+        unit_dir_zyx=u,
+        t_crossings=np.array([28.0]),
+        pts_zyx=nan_pt_b,
+        peak_scores=np.array([1.0], dtype=np.float32),
+        peak_cos=np.array([1.0], dtype=np.float32),
+        step_valid=np.zeros((0,), dtype=bool),
+        step_dphi=np.zeros((0,), dtype=np.float32),
+        step_cos_min=np.zeros((0,), dtype=np.float32),
+        step_normal_dot=np.zeros((0,), dtype=np.float32),
+        step_reason=[],
+    )
+    assert link_transverse_crossings(slab, ra_nan, rb_nan, HolonomyConfig()) == {}

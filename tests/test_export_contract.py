@@ -128,3 +128,74 @@ def test_verify_store_rejects_nan_and_zero_length_steps(tmp_path) -> None:
     z_to_nan = lambda z: np.full((len(z), 2), np.nan, dtype=np.float64)
     with pytest.raises(ValueError, match="non-finite"):
         verify_winding_inference_store(s_nan_umb, z_to_umbilicus_yx=z_to_nan)
+
+
+def test_certify_cli_rejects_overlapping_z_stride(tmp_path, monkeypatch) -> None:
+    import sys
+    from windcert import certify_store
+
+    store_dir = tmp_path / "wic_ok"
+    export_winding_inference_crossings(_sample_segments(), store_dir)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "certify_store",
+            "certify",
+            "--scroll",
+            "PHercParis4",
+            "--store",
+            str(store_dir),
+            "--z-min",
+            "0",
+            "--z-max",
+            "100",
+            "--z-chunk",
+            "32",
+            "--z-stride",
+            "16",
+            "--out",
+            str(tmp_path / "out"),
+        ],
+    )
+    with pytest.raises(ValueError, match="z_stride must be 0 or >= z_chunk"):
+        certify_store.main()
+
+
+def test_print_summary_table_handles_unscored_none_metrics(capsys) -> None:
+    from windcert.eval import print_summary_table
+
+    summary = {
+        "scroll": "PHercParis4",
+        "split": "test",
+        "chains_evaluated": 1,
+        "chords_evaluated": 1,
+        "total_wall_seconds": 0.1,
+        "peak_rss_mb": 10.0,
+        "export_verification": {"num_rays": 0, "num_crossings": 0, "num_inward_rays": 0},
+        "modes": {
+            "M3": {
+                "emitted_segments": 0,
+                "consecutive_dw1": {
+                    "coverage": 0.0,
+                    "exact_acc": None,
+                    "skip_rate": None,
+                    "scored": False,
+                },
+                "multi_wrap_dw2_10": {
+                    "coverage": 0.0,
+                    "exact_acc": None,
+                    "skip_rate": None,
+                    "mae": None,
+                    "scored": False,
+                },
+                "segment_purity": {
+                    "exact_segment_rate": None,
+                    "scored": False,
+                },
+            }
+        },
+    }
+    print_summary_table(summary)
+    out = capsys.readouterr().out
+    assert "N/A" in out
