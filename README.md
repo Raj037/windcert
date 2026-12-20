@@ -70,7 +70,7 @@ Human-annotated chains from `dl.ash2txt.org/datasets/spiral_datasets/PHercParis4
 
 Dev benchmark runtime: `4.95 s` warm-cache (`342.1 MB` RSS). Test benchmark runtime: `7.8 s` warm-cache (`1.564 s` pure `M3` algo time, `256.7 MB` RSS). Export verification on `test`: `415` rays, `1,287` crossings, `0` inward rays.
 
-> **Corrections (2026-12-19):** The `PHercParis4` ablation above was re-run after fixing an `eval.py` bug where a disconnected per-chord slab loop skipped chords of 3D chains (`z_span > 16`). Previously published numbers are superseded. With all 291 `dev` / 507 `test` chords evaluated, coverage increased across all modes (`M0`–`M3`). Qualitative conclusions still hold: `M3` achieves the lowest skip rate and highest segment purity while trading off coverage vs `M0`–`M2`.
+> **Corrections (2026-12-19):** The `PHercParis4` ablation above was re-run after fixing an `eval.py` bug where a disconnected per-chord slab loop skipped chords of 3D chains (`z_span > 16`). Previously published numbers are superseded. With all 291 `dev` / 507 `test` chords evaluated, coverage increased across all modes (`M0`–`M3`). Qualitative conclusions still hold: `M3` achieves the lowest skip rate and highest segment purity while trading off coverage vs `M0`–`M2`. The 4-scroll grid sweeps (Section 4) and both unwrap diagnostics (Section 3) were re-run on the corrected code and reproduced identical counts, metrics, and export fingerprints.
 
 ![PHercParis4 held-out test comparison](docs/figures/phercparis4_test_compare_1.png)
 
