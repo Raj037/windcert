@@ -23,7 +23,7 @@ from .export import (
     verify_winding_inference_store,
 )
 from .holonomy import CertifiedSegment, HolonomyConfig, certify_ray_with_holonomy
-from .io import ScrollReader, SlabData
+from .io import ScrollReader, SlabData, peak_rss_mb
 
 
 @dataclass
@@ -41,7 +41,7 @@ def load_gt_chains(gt_path: Path) -> list[dict]:
         pts_dict = col["points"]
         if not pts_dict:
             continue
-        keys = sorted(pts_dict.keys(), key=lambda k: int(k) if str(k).isdigit() else str(k))
+        keys = sorted(pts_dict.keys(), key=lambda k: (0, int(k)) if str(k).isdigit() else (1, str(k)))
         pts_xyz = np.array([pts_dict[k]["p"] for k in keys], dtype=np.float64).reshape(-1, 3)
         winds = np.array([pts_dict[k]["wind_a"] for k in keys], dtype=np.float64)
         chains.append(
@@ -578,17 +578,13 @@ def run_ablation(
     )
     verify_info = verify_winding_inference_store(wic_dir, z_to_umbilicus_yx=reader.z_to_umbilicus_yx)
 
-    ru = resource.getrusage(resource.RUSAGE_SELF)
-    # macOS ru_maxrss is in bytes
-    peak_rss_mb = round(float(ru.ru_maxrss) / (1024.0 * 1024.0), 1)
-
     summary = {
         "scroll": scroll,
         "split": split,
         "chains_evaluated": len(all_chords),
         "chords_evaluated": n_chords,
         "total_wall_seconds": round(time.perf_counter() - t_wall0, 2),
-        "peak_rss_mb": peak_rss_mb,
+        "peak_rss_mb": peak_rss_mb(),
         "modes": {},
         "export_verification": {
             **verify_info,

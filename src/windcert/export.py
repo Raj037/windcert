@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 from pathlib import Path
 from typing import Callable
 
@@ -43,8 +44,16 @@ def _save_npy_with_meta(root: Path, rel_name: str, array: np.ndarray) -> dict:
     }
 
 
+def _safe_join(root: Path, *parts: str) -> Path:
+    root_res = root.resolve()
+    cand = root_res.joinpath(*parts).resolve()
+    if not cand.is_relative_to(root_res):
+        raise ValueError(f"Path traversal rejected: {parts!r} escapes {root_res}")
+    return cand
+
+
 def _load_and_verify_array(root: Path, description: dict, *, verify: bool = True) -> np.ndarray:
-    path = root / description["file"]
+    path = _safe_join(root, str(description["file"]))
     if verify and _sha256_file(path) != description["sha256"]:
         raise ValueError(f"winding-inference array checksum mismatch: {path}")
     value = np.load(path, mmap_mode="r", allow_pickle=False)
@@ -83,6 +92,10 @@ def ray_orientation(
     t_last = crossing_t[last[rays]]
     if np.any(t_last < t_first):
         raise ValueError("crossing_t must be non-decreasing per ray in ray_orientation")
+    for r_idx in rays:
+        a, b = int(offset[r_idx]), int(offset[r_idx + 1])
+        if b - a >= 2 and np.any(np.diff(crossing_t[a:b]) < 0):
+            raise ValueError("crossing_t must be non-decreasing per ray in ray_orientation")
     span = (t_last - t_first) * np.linalg.norm(step[rays], axis=-1)
     r_first = radius(t_first)
     r_last = radius(t_last)
@@ -124,11 +137,26 @@ def export_winding_inference_crossings(
     lvl_chunks: list[np.ndarray] = []
     cursor = 0
     scale = float(coordinate_scale_to_base)
+    if not (math.isfinite(scale) and scale > 0.0):
+        raise ValueError(f"coordinate_scale_to_base must be finite and > 0, got {coordinate_scale_to_base!r}")
 
     for idx, seg in enumerate(valid_segs):
-        origins[idx] = (seg.origin_zyx * scale).astype(np.float32)
-        steps[idx] = (seg.unit_dir_zyx * scale).astype(np.float32)
-        t_vals = seg.t_crossings.astype(np.float32)
+        orig_v = np.asarray(seg.origin_zyx, dtype=np.float64)
+        step_v = np.asarray(seg.unit_dir_zyx, dtype=np.float64)
+        t_v = np.asarray(seg.t_crossings, dtype=np.float64)
+        if orig_v.shape != (3,) or step_v.shape != (3,):
+            raise ValueError("Segment origin_zyx and unit_dir_zyx must have shape (3,)")
+        if not (np.isfinite(orig_v).all() and np.isfinite(step_v).all() and np.isfinite(t_v).all()):
+            raise ValueError("Segment contains non-finite coordinates or crossing_t values")
+        if float(np.linalg.norm(step_v)) <= 1e-8:
+            raise ValueError("Segment unit_dir_zyx has zero/degenerate length")
+        if np.any(np.diff(t_v) < 0):
+            raise ValueError("Segment t_crossings must be non-decreasing")
+        if len(t_v) > np.iinfo(np.int16).max:
+            raise ValueError(f"Segment has {len(t_v)} crossings, exceeding int16 crossing_level limit")
+        origins[idx] = (orig_v * scale).astype(np.float32)
+        steps[idx] = (step_v * scale).astype(np.float32)
+        t_vals = t_v.astype(np.float32)
         lvls = np.arange(len(t_vals), dtype=np.int16)
         t_chunks.append(t_vals)
         lvl_chunks.append(lvls)
@@ -205,13 +233,15 @@ def verify_winding_inference_store(
     offsets = [np.array([0], dtype=np.int64)]
     base = 0
     for shard in manifest["shards"]:
-        sroot = root / shard["name"]
+        sroot = _safe_join(root, str(shard["name"]))
         arrays = shard["arrays"]
         orig = _load_and_verify_array(sroot, arrays["ray_origin_zyx"], verify=True)
         stp = _load_and_verify_array(sroot, arrays["ray_step_zyx"], verify=True)
         ct = _load_and_verify_array(sroot, arrays["crossing_t"], verify=True)
         cl = _load_and_verify_array(sroot, arrays["crossing_level"], verify=True)
         sw = _load_and_verify_array(sroot, arrays["seed_winding"], verify=True)
+        if ct.ndim != 1 or cl.ndim != 1:
+            raise ValueError(f"crossing_t and crossing_level must be 1D in {sroot}")
         if len(sw) != len(orig):
             raise ValueError(f"seed/ray counts disagree in {sroot}")
         loc_off = _load_and_verify_array(sroot, arrays["crossing_offsets"], verify=True)
@@ -255,6 +285,12 @@ def verify_winding_inference_store(
             raise ValueError("ray_step_zyx contains zero-length or degenerate steps")
     if len(t_np) > 0 and not np.isfinite(t_np).all():
         raise ValueError("crossing_t contains non-finite values")
+    if len(lvl_np) > 0 and not np.isfinite(lvl_np).all():
+        raise ValueError("crossing_level contains non-finite values")
+    for r_idx in range(len(origin_np)):
+        a, b = int(offset_np[r_idx]), int(offset_np[r_idx + 1])
+        if b - a >= 2 and np.any(np.diff(t_np[a:b]) < 0):
+            raise ValueError(f"crossing_t must be non-decreasing per ray (ray {r_idx})")
 
     inward_count = 0
     if z_to_umbilicus_yx is not None:

@@ -19,7 +19,7 @@ import zarr
 
 from .crossings import CrossingConfig, detect_crossings_on_ray
 from .holonomy import CertifiedSegment, HolonomyConfig, certify_ray_with_holonomy
-from .io import DiskCachedS3Store, ScrollReader, SlabData
+from .io import DiskCachedS3Store, ScrollReader, SlabData, peak_rss_mb
 
 
 RAW_CT_S3: dict[str, tuple[str, str]] = {
@@ -199,7 +199,6 @@ def solve_2d_winding_field(
             np.asarray(p_vals, dtype=np.float64),
         ]
     )
-    weights = np.concatenate([w_x, w_x * 0.0 + w_x, ])  # placeholder avoided below
     row_weights = np.concatenate([w_x, w_y, np.asarray(p_w, dtype=np.float64)])
     target_vec = np.concatenate([t_x, t_y, np.asarray(p_t, dtype=np.float64)])
 
@@ -253,7 +252,7 @@ def _evaluate_iso_contour(
 ) -> dict:
     """Measure surface hit rate, inter-sheet gap jumps, and pair residual."""
     if len(contour_yx) == 0:
-        return {"arc_length_vx": 0.0, "surface_hit_rate": 0.0, "gap_jump_fraction": 1.0, "pair_rmse": float("nan")}
+        return {"arc_length_vx": 0.0, "surface_hit_rate": 0.0, "gap_jump_fraction": 1.0, "gap_jump_events": 0, "pair_rmse": float("nan")}
     pts_zyx = np.column_stack([np.full(len(contour_yx), float(z_w)), contour_yx])
     # Check 3-voxel normal dilated surface hit (accounts for +-1.5 vx sheet thickness)
     iz = int(np.clip(z_w - slab.z0_working, 0, slab.surface_prob.shape[0] - 1))
@@ -414,8 +413,12 @@ def run_unwrap_eval(
         target_w_m0 = float(w_m0[anchor_ly, anchor_lx])
         anchor_local_yx: list[int] | None = [anchor_ly, anchor_lx]
     else:
-        target_w_m3 = float(np.median(w_m3[80:-80, 80:-80]))
-        target_w_m0 = float(np.median(w_m0[80:-80, 80:-80]))
+        if w_m3.shape[0] > 160 and w_m3.shape[1] > 160:
+            target_w_m3 = float(np.median(w_m3[80:-80, 80:-80]))
+            target_w_m0 = float(np.median(w_m0[80:-80, 80:-80]))
+        else:
+            target_w_m3 = float(np.median(w_m3))
+            target_w_m0 = float(np.median(w_m0))
         anchor_local_yx = None
     c_m0 = _extract_longest_iso_contour(w_m0, target_w_m0, slab)
     c_m3 = _extract_longest_iso_contour(w_m3, target_w_m3, slab)
@@ -479,7 +482,6 @@ def run_unwrap_eval(
     fig.savefig(fig_path, bbox_inches="tight")
     plt.close(fig)
 
-    ru = resource.getrusage(resource.RUSAGE_SELF)
     out = {
         "scroll": scroll,
         "z_mid": z_mid,
@@ -493,7 +495,7 @@ def run_unwrap_eval(
         "m3_iso_eval": m3_eval,
         "figure": str(fig_path),
         "wall_seconds": round(time.perf_counter() - t0, 2),
-        "peak_rss_mb": round(float(ru.ru_maxrss) / (1024.0 * 1024.0), 1),
+        "peak_rss_mb": peak_rss_mb(),
     }
     out_json = root / "outputs" / f"unwrap_{scroll.lower()}.json"
     out_json.parent.mkdir(parents=True, exist_ok=True)

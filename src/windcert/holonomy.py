@@ -61,7 +61,12 @@ class HolonomyResult:
 def tangent_basis_zyx(unit_dir_zyx: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """Return orthonormal ``(t_perp_zyx, t_vert_zyx)`` spanning the plane normal to ``unit_dir_zyx``."""
     d = np.asarray(unit_dir_zyx, dtype=np.float64)
-    d = d / max(float(np.linalg.norm(d)), 1e-12)
+    if d.shape != (3,) or not np.isfinite(d).all():
+        raise ValueError(f"unit_dir_zyx must be a finite (3,) vector, got {unit_dir_zyx!r}")
+    d_norm = float(np.linalg.norm(d))
+    if d_norm <= 1e-12:
+        raise ValueError(f"unit_dir_zyx must be non-zero, got {unit_dir_zyx!r}")
+    d = d / d_norm
 
     # In-plane transverse vector lies in XY (z = 0) whenever d has nonzero XY component
     xy_norm = float(np.hypot(d[1], d[2]))

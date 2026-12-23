@@ -23,7 +23,7 @@ from .export import (
     verify_winding_inference_store,
 )
 from .holonomy import CertifiedSegment, HolonomyConfig, certify_ray_with_holonomy
-from .io import ScrollReader, SlabData
+from .io import ScrollReader, SlabData, peak_rss_mb
 
 
 SeedMode = Literal["grid", "radial"]
@@ -393,8 +393,7 @@ def run_scroll_sweep(
     if verify_info["num_inward_rays"] != 0:
         raise RuntimeError(f"Expected 0 inward rays, got {verify_info['num_inward_rays']}")
 
-    ru = resource.getrusage(resource.RUSAGE_SELF)
-    peak_rss_mb = round(float(ru.ru_maxrss) / (1024.0 * 1024.0), 1)
+    rss_mb = peak_rss_mb()
     summary = {
         "scroll": reader.spec.name,
         "working_voxel_um": reader.spec.voxel_size_working_um,
@@ -418,7 +417,7 @@ def run_scroll_sweep(
         "export_fingerprint": verify_info["fingerprint"],
         "relative_windings_json": str(rw_path),
         "wall_seconds": round(time.perf_counter() - t_wall0, 2),
-        "peak_rss_mb": peak_rss_mb,
+        "peak_rss_mb": rss_mb,
     }
     (out_root / "summary.json").write_text(json.dumps(summary, indent=2))
     return summary

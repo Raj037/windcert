@@ -17,6 +17,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import s3fs
 
+from .cli import _is_segment_outward
 from .crossings import CrossingConfig, RayCrossings, _integrate_step_metrics, detect_crossings_on_ray
 from .eval import (
     ChordSpec,
@@ -42,7 +43,7 @@ from .holonomy import (
     link_transverse_crossings,
     tangent_basis_zyx,
 )
-from .io import ScrollReader, SlabData
+from .io import ScrollReader, SlabData, peak_rss_mb
 
 
 OFFICIAL_PARIS4_WI_S3 = (
@@ -584,7 +585,6 @@ def benchmark_vs_official_paris4(
         )
         wc_m3 = None
         wc_m0 = None
-    ru = resource.getrusage(resource.RUSAGE_SELF)
     out = {
         "official_store_total_rays": int(len(store.origin_zyx)),
         "official_store_total_crossings": int(len(store.crossing_t)),
@@ -600,7 +600,7 @@ def benchmark_vs_official_paris4(
             **slice_audit_counts,
             "certified_export_verify": verify_cert,
         },
-        "peak_rss_mb": round(float(ru.ru_maxrss) / (1024.0 * 1024.0), 1),
+        "peak_rss_mb": peak_rss_mb(),
     }
     out_path = root / "outputs" / "paris4_vs_official_winding_model.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -638,6 +638,8 @@ def main() -> None:
         # z_to_umbilicus_yx is intentionally omitted here so raw stores with inward rays can be audited/flipped.
         verify_winding_inference_store(args.store)
         z_chunk = max(1, int(args.z_chunk))
+        if int(args.z_stride) < 0:
+            raise ValueError(f"z_stride must be >= 0, got {args.z_stride}")
         if 0 < int(args.z_stride) < z_chunk:
             raise ValueError(
                 "z_stride must be 0 or >= z_chunk to avoid overlapping bands and duplicate rays"
@@ -717,7 +719,9 @@ def main() -> None:
                     ray_id=int(r_id),
                     orient_sign=float(orient[r_id]),
                 )
-                segs.extend(c_segs)
+                for s in c_segs:
+                    if _is_segment_outward(s, slab):
+                        segs.append(s)
             del slab
             gc.collect()
             print(

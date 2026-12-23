@@ -6,6 +6,8 @@ from collections.abc import Iterator, MutableMapping
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import resource
+import sys
 from typing import Any
 
 import numpy as np
@@ -15,6 +17,13 @@ from scipy.interpolate import interp1d
 import zarr
 
 from .scrolls import ScrollSpec, get_scroll_spec
+
+
+def peak_rss_mb() -> float:
+    """Return process peak RSS in MiB on both macOS (bytes) and Linux (KiB)."""
+    ru = resource.getrusage(resource.RUSAGE_SELF)
+    divisor = (1024.0 * 1024.0) if sys.platform == "darwin" else 1024.0
+    return round(float(ru.ru_maxrss) / divisor, 1)
 
 
 class DiskCachedS3Store(zarr.storage.BaseStore):

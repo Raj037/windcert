@@ -28,7 +28,7 @@ def summarize_gt_chains(gt_path: Path) -> list[dict]:
         if not pts_dict:
             continue
         # Sort by integer point key if numeric, else insertion order
-        keys = sorted(pts_dict.keys(), key=lambda k: int(k) if str(k).isdigit() else str(k))
+        keys = sorted(pts_dict.keys(), key=lambda k: (0, int(k)) if str(k).isdigit() else (1, str(k)))
         pts_xyz = np.array([pts_dict[k]["p"] for k in keys], dtype=np.float64).reshape(-1, 3)
         winds = np.array([pts_dict[k]["wind_a"] for k in keys], dtype=np.float64)
         z_span = float(pts_xyz[:, 2].max() - pts_xyz[:, 2].min()) if len(pts_xyz) else 0.0

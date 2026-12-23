@@ -59,7 +59,7 @@ def extract_heldout_gt_pairs(
         pts_dict = col.get("points", {})
         if len(pts_dict) < 2:
             continue
-        keys = sorted(pts_dict.keys(), key=lambda k: int(k) if str(k).isdigit() else str(k))
+        keys = sorted(pts_dict.keys(), key=lambda k: (0, int(k)) if str(k).isdigit() else (1, str(k)))
         pts_xyz = np.array([pts_dict[k]["p"] for k in keys], dtype=np.float64).reshape(-1, 3)
         winds = np.array([pts_dict[k]["wind_a"] for k in keys], dtype=np.float64)
         pts_zyx = pts_xyz[:, ::-1].copy()
@@ -114,7 +114,7 @@ def summarize_pair_errors(
         subset_mask = np.asarray(subset_mask, dtype=bool)
 
     total = int(np.sum(subset_mask))
-    keep = subset_mask & valid_mask & np.isfinite(predicted_dw)
+    keep = subset_mask & valid_mask & np.isfinite(predicted_dw) & np.isfinite(gt_dw)
     valid_count = int(np.sum(keep))
     if valid_count == 0:
         return {

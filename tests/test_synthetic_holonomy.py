@@ -149,6 +149,7 @@ def test_y_junction_merger_caught_by_holonomy() -> None:
     # because left neighbor (y=76) has 2 wraps where center has 1 -> nonzero holonomy!
     expected = 20.0 + 12.0 * np.arange(8)
     # Verify no certified segment spans from x<=64 across to x>=100 in 2 steps
+    assert len(res.segments) >= 1
     for seg in res.segments:
         xs = seg.pts_zyx[:, 2]
         assert not (xs.min() <= 65.0 and xs.max() >= 99.0 and len(xs) <= 4)
@@ -183,6 +184,7 @@ def test_double_peak_split_rejected_and_compressed_gap_isolated() -> None:
     )
     # Double-peak must be merged -> wraps 0..5 certified as 1-to-1; gap 5->6 broken; 6->7 certified
     # Ensure no certified step has spacing < 6 vx (no unmerged double peak)
+    assert len(res.segments) >= 1
     for seg in res.segments:
         diffs = np.linalg.norm(np.diff(seg.pts_zyx, axis=0), axis=1)
         assert np.all(diffs >= 8.0)
@@ -231,3 +233,12 @@ def test_link_transverse_crossings_ignores_nan_bridge_fields() -> None:
         step_reason=[],
     )
     assert link_transverse_crossings(slab, ra_nan, rb_nan, HolonomyConfig()) == {}
+
+
+def test_tangent_basis_rejects_zero_and_nan() -> None:
+    import pytest
+    from windcert.holonomy import tangent_basis_zyx
+
+    for bad in ([0.0, 0.0, 0.0], [float("nan"), 0.0, 1.0]):
+        with pytest.raises(ValueError):
+            tangent_basis_zyx(np.array(bad))

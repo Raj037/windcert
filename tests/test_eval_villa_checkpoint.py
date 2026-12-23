@@ -157,3 +157,14 @@ def test_extract_heldout_gt_pairs_skips_nan_and_compare_handles_none_mae(tmp_pat
     merged = compare_arm_reports([rep], out_json=out_json, out_figure=out_fig)
     assert merged["arms"][0]["dw1"]["scored"] is False
     assert out_fig.is_file()
+
+
+def test_summarize_pair_errors_filters_nan_gt_dw() -> None:
+    res = summarize_pair_errors(
+        np.array([1.0, 2.0], dtype=np.float64),
+        np.array([1.0, float("nan")], dtype=np.float64),
+        np.array([True, True], dtype=bool),
+    )
+    assert res["scored"] is True
+    assert res["valid_count"] == 1
+    assert res["mae"] == 0.0

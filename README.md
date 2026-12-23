@@ -36,7 +36,7 @@ Instead of trusting unconstrained neural winding-field regressions—which skip 
 
 Calibrating `lasagna` and `surface_m7` against human-annotated chains on `PHercParis4` reveals three systematic failure modes in raw `M0` / unconstrained winding predictions:
 
-1. **Vector Projection Bias & Tangential Grazing:** `lasagna` outputs `(cos(2πw), sin(2πw), ∇φ_z, ∇φ_y, ∇φ_x)`. Near flattened scroll bends, unconstrained rays graze sheets tangentially (`|n · ray_dir| < 0.45`) or step past faint wraps without registering an integer jump.
+1. **Vector Projection Bias & Tangential Grazing:** `lasagna` outputs 4 uint8 channels `(cos(2πw), grad_mag, nx, ny)` (with `nz = sqrt(max(0, 1 - nx² - ny²))` reconstructed assuming `nz ≥ 0`). Near flattened scroll bends, unconstrained rays graze sheets tangentially (`|n · ray_dir| < 0.45`) or step past faint wraps without registering an integer jump.
 2. **Air-Gap `cos(2πw)` Hallucination:** Inspecting raw CT (`20260411134726-2.400um-0.2m-78keV-masked.zarr/2`) at `PHercParis4` `Chain 265, t=90.8` confirms large delaminated gaps have background air CT intensities (`30–35` vs `97–145` in papyrus), yet `lasagna`'s `cos` channel smoothly hallucinates sheet-like oscillations across empty air. **`use_cos_rescue` must remain `False`**: phase valleys cannot substitute for physical `surface_m7` evidence.
 3. **Topological Loop Defects & Inward Rays:** Independent 1D ray walks disagree on sheet counts along neighboring rays. A discrete 2D plaquette formed by transverse `surface_m7` components must close with zero net winding error (`w_forward - w_backward == 0`). Rays pointing toward the umbilicus (`ray_dir · u_dir < 0`) flip the sign of `Δw` unless gated by geometric orientation.
 
@@ -201,7 +201,7 @@ To benchmark full 3D `ScrollPrize/villa` `fit_spiral.py` optimization on an A100
 - **`arm_b_official_windcert`:** Official store certified by `windcert.certify_store certify`
 - **`arm_c_pure_windcert`:** Zero-GPU-training constraints generated directly from `surface_m7` + `lasagna`
 
-Open [`notebooks/fit_spiral_windcert_benchmark.ipynb`](notebooks/fit_spiral_windcert_benchmark.ipynb) and run top-to-bottom after setting `WINDCERT_REPO_URL`.
+Open [`notebooks/fit_spiral_windcert_benchmark.ipynb`](notebooks/fit_spiral_windcert_benchmark.ipynb) and run top-to-bottom.
 
 ---
 

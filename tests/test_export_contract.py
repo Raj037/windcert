@@ -227,3 +227,26 @@ def test_score_mode_on_chords_catches_reversed_winding_sign() -> None:
     assert sc["multi_wrap_dw2_10"]["exact_acc"] == 0.0
     assert sc["multi_wrap_dw2_10"]["sign_error_rate"] == 1.0
     assert sc["segment_purity"]["exact_segment_rate"] == 0.0
+
+
+def test_out_of_order_interior_crossing_t_rejected() -> None:
+    from windcert.export import ray_orientation
+
+    u = np.array([0.0, 0.0, 1.0])
+    orig = np.array([50.0, 100.0, 120.0])
+    ts = np.array([10.0, 50.0, 20.0, 40.0])
+    seg = CertifiedSegment(
+        ray_id=0,
+        origin_zyx=orig,
+        unit_dir_zyx=u,
+        t_crossings=ts,
+        pts_zyx=orig[None, :] + ts[:, None] * u[None, :],
+        step_support_zero=np.ones(3, dtype=np.int32),
+        step_support_conflict=np.zeros(3, dtype=np.int32),
+        confidence=np.ones(3, dtype=np.float32),
+    )
+    z_to_umb = interp1d([0.0, 1000.0], [[100.0, 100.0], [100.0, 100.0]], axis=0, fill_value="extrapolate")
+    with pytest.raises(ValueError, match="non-decreasing"):
+        ray_orientation(orig[None, :], u[None, :], ts, np.array([0, 4]), z_to_umb)
+    with pytest.raises(ValueError, match="non-decreasing"):
+        export_winding_inference_crossings([seg], "/tmp/should_not_exist_windcert_test")
