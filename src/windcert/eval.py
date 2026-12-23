@@ -5,9 +5,11 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass
 import json
+import os
 from pathlib import Path
 import resource
 import time
+import urllib.request
 
 import matplotlib
 matplotlib.use("Agg")
@@ -178,12 +180,55 @@ def match_gt_to_segments(
     return matches
 
 
+PARIS4_GT_BASE_URL = "https://dl.ash2txt.org/datasets/spiral_datasets/PHercParis4"
+
+
+def ensure_phercparis4_gt(gt_dir: Path) -> tuple[Path, Path, Path]:
+    """Ensure PHercParis4 GT JSONs and deterministic Z-split exist locally (auto-download if absent)."""
+    gt_dir.mkdir(parents=True, exist_ok=True)
+    for fname in ("relative_windings.json", "umbilicus.json"):
+        dst = gt_dir / fname
+        if not dst.is_file():
+            url = f"{PARIS4_GT_BASE_URL}/{fname}"
+            tmp = dst.with_suffix(dst.suffix + ".tmp")
+            print(f"Downloading {url} -> {dst}...", flush=True)
+            urllib.request.urlretrieve(url, tmp)
+            os.replace(tmp, dst)
+
+    gt_path = gt_dir / "relative_windings.json"
+    umb_path = gt_dir / "umbilicus.json"
+    split_path = gt_dir / "split.json"
+    if not split_path.is_file():
+        chains = load_gt_chains(gt_path)
+        z_means = np.array([c["z_mean"] for c in chains], dtype=np.float64)
+        z_split = float(np.quantile(z_means, 0.30))
+        dev_ids = [c["id"] for c in chains if c["z_mean"] <= z_split]
+        test_ids = [c["id"] for c in chains if c["z_mean"] > z_split]
+        split_path.write_text(
+            json.dumps(
+                {
+                    "z_split": z_split,
+                    "dev_ids": dev_ids,
+                    "test_ids": test_ids,
+                },
+                indent=2,
+            )
+        )
+    return gt_path, umb_path, split_path
+
+
 def score_mode_on_chords(
     records: list[tuple[ChordSpec, list[CertifiedSegment]]],
     *,
     match_tol_vx: float = 3.5,
 ) -> dict:
-    """Compute consecutive, multi-wrap, coverage, and segment-purity metrics."""
+    """Compute consecutive, multi-wrap, coverage, sign-error, and segment-purity metrics.
+
+    Note: under strict 1-to-1 crossing matching, consecutive ``dw=1`` matched pairs satisfy
+    ``ca != cb => |pdw| >= 1``, so ``consecutive_dw1.skip_rate`` is ``0.0`` by construction
+    (not a discriminator across modes). Use ``sign_error_rate`` and ``multi_wrap_dw2_10``
+    skip/overcount rates to compare modes.
+    """
     total_gt_consec = 0
     total_gt_multi = 0
 
@@ -191,11 +236,13 @@ def score_mode_on_chords(
     consec_exact = 0
     consec_skip = 0
     consec_over = 0
+    consec_sign_err = 0
 
     multi_eval = 0
     multi_exact = 0
     multi_skip = 0
     multi_over = 0
+    multi_sign_err = 0
     multi_abs_err: list[float] = []
 
     seg_with_2plus_gt = 0
@@ -232,11 +279,17 @@ def score_mode_on_chords(
                 ga, ca = pairs[i]
                 for j in range(i + 1, len(pairs)):
                     gb, cb = pairs[j]
-                    gdw = round(abs(float(winds[gb] - winds[ga])))
-                    pdw = abs(cb - ca)
+                    gdw_signed = round(float(winds[gb] - winds[ga]))
+                    pdw_signed = int(cb - ca)
+                    gdw = abs(gdw_signed)
+                    pdw = abs(pdw_signed)
+                    same_sign = (gdw_signed > 0 and pdw_signed > 0) or (gdw_signed < 0 and pdw_signed < 0)
                     if gdw == 1:
                         consec_eval += 1
-                        if pdw == 1:
+                        if not same_sign:
+                            consec_sign_err += 1
+                            seg_clean = False
+                        elif pdw == 1:
                             consec_exact += 1
                         elif pdw < 1:
                             consec_skip += 1
@@ -246,8 +299,11 @@ def score_mode_on_chords(
                             seg_clean = False
                     elif 2 <= gdw <= 10:
                         multi_eval += 1
-                        multi_abs_err.append(abs(pdw - gdw))
-                        if pdw == gdw:
+                        multi_abs_err.append(abs(pdw_signed - gdw_signed))
+                        if not same_sign:
+                            multi_sign_err += 1
+                            seg_clean = False
+                        elif pdw == gdw:
                             multi_exact += 1
                         elif pdw < gdw:
                             multi_skip += 1
@@ -272,6 +328,7 @@ def score_mode_on_chords(
             "exact_acc": rate(consec_exact, consec_eval),
             "skip_rate": rate(consec_skip, consec_eval),
             "overcount_rate": rate(consec_over, consec_eval),
+            "sign_error_rate": rate(consec_sign_err, consec_eval),
         },
         "multi_wrap_dw2_10": {
             "gt_total": total_gt_multi,
@@ -281,6 +338,7 @@ def score_mode_on_chords(
             "exact_acc": rate(multi_exact, multi_eval),
             "skip_rate": rate(multi_skip, multi_eval),
             "overcount_rate": rate(multi_over, multi_eval),
+            "sign_error_rate": rate(multi_sign_err, multi_eval),
             "mae": round(float(np.mean(multi_abs_err)), 4) if multi_abs_err else None,
         },
         "segment_purity": {
@@ -369,9 +427,12 @@ def run_ablation(
 ) -> dict:
     root = Path(__file__).resolve().parents[2]
     gt_dir = root / "data" / "gt" / scroll
-    gt_path = gt_dir / "relative_windings.json"
-    umb_path = gt_dir / "umbilicus.json"
-    split_path = gt_dir / "split.json"
+    if scroll == "PHercParis4":
+        gt_path, umb_path, split_path = ensure_phercparis4_gt(gt_dir)
+    else:
+        gt_path = gt_dir / "relative_windings.json"
+        umb_path = gt_dir / "umbilicus.json"
+        split_path = gt_dir / "split.json"
 
     all_chains = load_gt_chains(gt_path)
     split_doc = json.loads(split_path.read_text())
@@ -389,11 +450,12 @@ def run_ablation(
     if max_chains is not None:
         chains = chains[:max_chains]
 
+    use_local_umb = umb_path.is_file()
     reader = ScrollReader(
         scroll,
         cache_root=root / "data" / "cache",
-        local_umbilicus_path=umb_path,
-        local_umbilicus_is_working_scale=True,
+        local_umbilicus_path=umb_path if use_local_umb else None,
+        local_umbilicus_is_working_scale=use_local_umb,
     )
 
     modes = ("M0", "M1", "M2", "M3")

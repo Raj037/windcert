@@ -11,22 +11,22 @@ Instead of trusting unconstrained neural winding-field regressions—which skip 
 ## Key Results at a Glance
 
 1. **Held-out `PHercParis4` Test Benchmark (178 chains, 507 straight chords, `z ∈ [10652.4, 17252.6]`):**
-   - Cuts multi-wrap (`dw ∈ [2, 10]`) skip rate by **4.9×** (`1.99%` in unconstrained `M0` → **`0.41%`** in `M3`).
-   - Raises multi-wrap exact accuracy vs unconstrained `M0` while trading off coverage (on `dw=1`, `M3` exact accuracy is `99.15%` vs `M0` `98.87%`; on `dw∈[2,10]`, `M3` `97.11%` / MAE `0.029` trails `M2` slightly at `97.29%` / MAE `0.027` and ties `M1` on MAE `0.029`, while achieving the lowest skip rate `0.41%` and highest segment purity `97.6%`):
-     - `dw = 1`: **`99.2%`** exact accuracy (`0.9915`, `0.0%` skip rate) at **`58.8%` coverage** (down from `74.2%` in unconstrained `M0`).
+   - Cuts multi-wrap (`dw ∈ [2, 10]`) skip rate by **4.9×** (`1.99%` in unconstrained `M0` → **`0.41%`** in `M3`), with **most of the skip reduction coming from `M1`** (1D `grad_mag` windowing: `1.99% → 0.48%`, 4 skip pairs); adding 2D holonomy (`M2 → M3`) removes **1 additional skip pair** (`4 → 3`, `0.49% → 0.41%`) and raises segment purity (`97.3% → 97.6%`) at the cost of lower coverage (`-6.0 pp`), slightly higher MAE (`0.027 → 0.029`), and `5.5×` algo runtime (`0.267 s → 1.482 s`).
+   - Exact numbers with signed direction checking (`M0` has `1` reversed `dw=1` pair, `sign_error_rate=0.11%`; `M1`–`M3` have `0.0%` sign errors):
+     - `dw = 1`: **`99.2%`** exact accuracy (`0.9915`, vs `M0` `98.8%`) at **`58.8%` coverage** (down from `74.2%` in `M0`). *(Note: `dw=1` skip rate is `0.0%` by construction under strict 1-to-1 matching since `ca != cb ⇒ |pdw| ≥ 1`, so it is not a discriminator.)*
      - `dw ∈ [2, 10]`: **`97.1%`** exact accuracy (`0.9711`), **`0.41%`** skip rate, MAE **`0.029`** wraps, at **`51.5%` coverage** (down from `78.2%` in `M0`).
-     - Segment purity (all steps in a segment exact): `95.3%` → **`97.6%`**.
-   - Runs in **`1.564 s`** algorithm time on an Apple M1 CPU (`7.8 s` total warm-cache wall time, `256.7 MB` peak RSS).
+     - Segment purity (all steps in a segment exact and correctly signed): `95.1%` → **`97.6%`**.
+   - Runs in **`1.482 s`** algorithm time on an Apple M1 CPU (`7.08 s` total warm-cache wall time, `343.5 MB` peak RSS).
 2. **Audit of Official `PHercParis4` `winding_inference` Store (`winding_inference_crossings` v1):**
-   - Auditing `s3://vesuvius-challenge-open-data/PHercParis4/representations/spiral/20260411134726-spiral-dataset-20261019084150/winding_inference` (`1,147,551` rays / `22,706,484` crossings) identifies **`4,850` inward rays (`0.42%`)** (`ray_dir · u_dir < 0`).
+   - Auditing `s3://vesuvius-challenge-open-data/PHercParis4/representations/spiral/20260411134726-spiral-dataset-20261019084150/winding_inference` (`1,147,551` rays / `22,706,484` crossings) identifies **`4,850` inward rays (`0.42%`)** (`trend < -0.5`).
    - On an 81-ray planar slice (`z = 11500 ± 3`), only **`51.3%`** (`769 / 1499`) of official raw ray steps satisfy local physical crossing checks (`M1/M2`), and only **`153`** (`10.2%` of raw, `19.9%` of local-valid) survive strict 2D `surface_m7` transverse holonomy (`616` rejected by topological loop defects).
-3. **Downstream Proof on Real Raw CT Unwrapping (`PHercParis4` & Unread Grand Prize Scroll `PHerc0125`):**
-   - Solving a sparse 2D Poisson winding field `w(y, x)` directly from constrained pairs cuts inter-sheet **Gap-Jump Fraction** by **2.8× on `PHercParis4`** (`23.43%` → **`8.37%`**, Pair RMSE `0.0310` → **`0.0204`**) and **3.0× on `PHerc0125`** (`43.09%` → **`14.31%`**, Pair RMSE `0.0681` → **`0.0286`**), yielding cleaner, coherent papyrus fiber textures directly on iso-winding surfaces extracted from raw 2.4 µm / 9.36 µm CT.
+3. **Directional Downstream Diagnostic — Raw-CT Unwrapping & Fiber Texture (`unwrap_eval.py`):**
+   - With both `w_m0` and `w_m3` anchored at the **same physical interior sheet pixel** (removing center-pixel gauge bias), sparse 2D Poisson unwrapping reduces the `cos < -0.35` **gap-jump proxy fraction** by **2.4× on `PHercParis4`** (`19.85%` → **`8.37%`**, Hit Rate `48.61%` → **`59.62%`**, Pair RMSE `0.0310` → **`0.0204`**) and **1.8× on `PHerc0125`** (`25.37%` → **`14.31%`**, Pair RMSE `0.0681` → **`0.0286`**, though `M0` had higher hit rate `38.97%` vs `28.25%` on that crop). See Section 3 for proxy/in-sample RMSE and Z-snapping disclosures.
 4. **Generalization Across 4 Scrolls with Zero Re-Training (`num_inward_rays == 0`):**
-   - Runs cleanly on `PHercParis4`, `PHerc0125`, `PHerc0332` (3-slice 3D run), and `PHerc0800` in fit-level working coordinates (`coordinate_scale_to_base = 1.0`) under `1.04 GB` peak RSS.
+   - Runs cleanly on `PHercParis4`, `PHerc0125`, `PHerc0332` (3-slice sweep, `z_bundle=false`), and `PHerc0800` in fit-level working coordinates (`coordinate_scale_to_base = 1.0`) under `1.04 GB` peak RSS.
 5. **Drop-In `ScrollPrize/villa` `fit_spiral.py` A100 GPU Integration (`PHercParis4`, `z ∈ [15000, 16000)`, 4,000 steps):**
    - All 3 arms (`arm_a_official_raw`, `arm_b_official_windcert`, `arm_c_pure_windcert`) ran end-to-end inside upstream `fit_spiral.py` with `0` non-finite gradient steps, improving **internal** optimization metrics (`total_loss` `7.014` → **`5.730`**, `sym_dirichlet` distortion `4.687` → **`3.800`**, valid relative-pair fraction `20.0%` → **`58.6%`**, internal relative-pair residual `0.1900` → **`0.0134`**, **14.1× lower**).
-   - **Trade-off / negative held-out result:** Under the sparse 11-Z-band (`z_stride=100`, ~56× fewer rays) Colab setup, **held-out ground-truth error worsened** on the 2,189 held-out GT pairs (`dw = 1` MAE `0.3096` → `0.3656` [Arm B] / `0.3493` [Arm C]; all-pairs MAE `0.6764` → `0.9076` [Arm B] / `0.8526` [Arm C]). See Section 5 below for the full table and sparse-Z coverage note.
+   - **Trade-off / negative held-out results:** Under the sparse 11-Z-band (`z_stride=100`, ~56× fewer rays) Colab setup, **held-out ground-truth error worsened** on the 2,189 held-out GT pairs (`dw = 1` MAE `0.3096` → `0.3656` [Arm B] / `0.3493` [Arm C]; all-pairs MAE `0.6764` → `0.9076` [Arm B] / `0.8526` [Arm C]) and **`dense_normals_loss` worsened** (`1.760` → `1.869` [Arm B] / `2.009` [Arm C]). See Section 5 below for the full table and disclosures.
 
 ---
 
@@ -63,14 +63,18 @@ Human-annotated chains from `dl.ash2txt.org/datasets/spiral_datasets/PHercParis4
 | **Dev** | `M1` | 252 | 62.3% / 99.6% | 59.1% / 97.9% | 0.7% | 0.021 | 98.7% |
 | **Dev** | `M2` | 252 | 62.3% / 99.6% | 59.1% / 97.9% | 0.7% | 0.021 | 98.7% |
 | **Dev** | **`M3`** | **246** | **60.2% / 99.8%** | **55.3% / 99.1%** | **0.0%** | **0.009** | **99.5%** |
-| **Test** | `M0` | 467 | 74.2% / 98.9% | 78.2% / 94.1% | 1.99% | 0.064 | 95.3% |
+| **Test** | `M0` | 467 | 74.2% / 98.8% | 78.2% / 94.1% | 1.99% | 0.064 | 95.1% |
 | **Test** | `M1` | 442 | 64.1% / 99.0% | 59.7% / 97.2% | 0.5% | 0.029 | 96.8% |
 | **Test** | `M2` | 440 | 63.5% / 99.1% | 57.6% / 97.3% | 0.5% | 0.027 | 97.3% |
 | **Test** | **`M3`** | **415** | **58.8% / 99.2%** | **51.5% / 97.1%** | **0.41%** | **0.029** | **97.6%** |
 
-Dev benchmark runtime: `4.95 s` warm-cache (`342.1 MB` RSS). Test benchmark runtime: `7.8 s` warm-cache (`1.564 s` pure `M3` algo time, `256.7 MB` RSS). Export verification on `test`: `415` rays, `1,287` crossings, `0` inward rays.
+Dev benchmark runtime: `4.15 s` warm-cache (`385.3 MB` RSS). Test benchmark runtime: `7.08 s` warm-cache (`1.482 s` pure `M3` algo time, `343.5 MB` RSS). Export verification on `test`: `415` rays, `1,287` crossings, `0` inward rays.
 
-> **Corrections (2026-12-19):** The `PHercParis4` ablation above was re-run after fixing an `eval.py` bug where a disconnected per-chord slab loop skipped chords of 3D chains (`z_span > 16`). Previously published numbers are superseded. With all 291 `dev` / 507 `test` chords evaluated, coverage increased across all modes (`M0`–`M3`). Qualitative conclusions still hold: `M3` achieves the lowest skip rate and highest segment purity while trading off coverage vs `M0`–`M2`. The 4-scroll grid sweeps (Section 4) and both unwrap diagnostics (Section 3) were re-run on the corrected code and reproduced identical counts, metrics, and export fingerprints.
+> **Corrections & Attribution (2026-12-22):**
+> - Re-run after fixing (a) the earlier `eval.py` 3D slab-loop bug (2026-12-19), and (b) adding **signed direction checking** (`sign_error_rate`), which caught 1 reversed `dw=1` pair in `M0` (`98.9% → 98.8%`, purity `95.3% → 95.1%`; `M1`–`M3` had `0.0%` sign errors).
+> - Under strict 1-to-1 crossing matching, `consecutive_dw1.skip_rate` is `0.0%` by construction (`ca != cb ⇒ |pdw| ≥ 1`) and is not reported as an `M3` advantage.
+> - **Honest `M1` vs `M3` attribution:** `M1` (1D `grad_mag` windowing) drives most of the `test` multi-wrap skip reduction (`1.99% → 0.48%`, 4 pairs). Adding 2D holonomy (`M2 → M3`) eliminates 1 additional skip pair (`4 → 3`, `0.49% → 0.41%`) and raises segment purity (`97.3% → 97.6%`) while reducing multi-wrap coverage (`57.6% → 51.5%`), slightly raising MAE (`0.027 → 0.029`), and increasing algo runtime (`0.267 s → 1.482 s`).
+> - The 4-scroll grid sweeps (Section 4) and official store audit (Section 2) reproduced identical counts and export fingerprints after the 2026-12-19 fixes.
 
 ![PHercParis4 held-out test comparison](docs/figures/phercparis4_test_compare_1.png)
 
@@ -79,18 +83,20 @@ Dev benchmark runtime: `4.95 s` warm-cache (`342.1 MB` RSS). Test benchmark runt
 Using `windcert.certify_store benchmark-official`, we compared `windcert` against the published `s3://vesuvius-challenge-open-data/PHercParis4/representations/spiral/20260411134726-spiral-dataset-20261019084150/winding_inference` store (`winding_inference_crossings` v1, sharded `.npy` + `manifest.json`):
 - **Global Store Audit:** `1,147,551` rays, `22,706,484` crossings, **`4,850` inward rays (`0.42%`)**.
 - **Unguided Planar Slice (`z = 11500 ± 3`, 81 rays):** Out of `1,499` official raw steps, `769` passed `M1/M2` local validation, **`616` failed 2D holonomy**, and **`153`** survived into the certified store (`88` split segments, `241` crossings, `0` inward rays, fingerprint `186cc64f...`).
-- **Held-Out Test Matched Rays:** Only `5` official rays intersected `≥ 2` held-out test GT points (1 of which was an inward ray); `windcert`'s unguided/chord certification delivers `58.8%` `dw=1` coverage at `99.2%` exact accuracy (`0.9915`). (With `covered == 0` on multi-wrap pairs, official raw/certified multi-wrap error metrics are reported as unscored `null` rather than `0.0`.)
+- **Held-Out Test Matched Rays (not apples-to-apples):** Only `5` *unguided* official S3 rays intersected `≥ 2` held-out test GT points (1 inward ray). By contrast, `windcert.eval` (Section 1) evaluates *GT-chord-guided* rays (`58.8%` `dw=1` coverage at `99.2%` exact accuracy); those two coverages are **not** directly comparable. (With `covered == 0` on multi-wrap pairs, official raw/certified multi-wrap metrics are reported as unscored `null`.)
 
-### 3. Downstream Proof: Raw-CT Unwrapping & Fiber Visibility (`M0` vs `M3`)
+### 3. Directional Downstream Diagnostic: Raw-CT Unwrapping & Fiber Visibility (`M0` vs `M3`)
 
-To verify that higher constraint purity translates directly into better 3D spiral surface reconstructions (without waiting on GPU retraining), `windcert.unwrap_eval` solves a sparse regularized 2D Poisson winding field `w(y, x)` (`scipy.sparse.linalg.spsolve`) from `M0` vs `M3` constraints on matching 520×520 crops, anchors the iso-surface `w = target_w` onto a certified sheet crossing, and samples the raw CT volume directly along the reconstructed sheet:
+To inspect whether tighter constraint filtering translates into fewer inter-sheet jumps on single 520×520 crops, `windcert.unwrap_eval` solves a sparse regularized 2D Poisson winding field `w(y, x)` (`scipy.sparse.linalg.spsolve`) from `M0` vs `M3` constraints, anchors **both** `w_m0` and `w_m3` at the **same physical interior sheet pixel** (`anchor_local_yx`), and renders raw CT along the resulting contour (with local `±1.5 vx` normal snapping to `surface_m7` across Z):
 
-| Scroll | Slice `z` & Crop `(y, x)` | Mode | Pairs | Surface Hit Rate | **Gap-Jump Fraction** (Events) | Pair RMSE | Wall / RSS |
+| Scroll | Slice `z` & Crop `(y, x)` | Mode | Pairs | Surface Hit Rate | **Gap-Jump Proxy** (Events) | Pair RMSE *(in-sample `m3`)* | Wall / RSS |
 |---|---|---|---|---|---|---|---|
-| **`PHercParis4`** | `z=11500`, `y=[4690,5210), x=[5890,6410)` | `M0` | 368 | 50.57% | 23.43% (7) | 0.0310 | 5.40 s / 802.6 MB |
-| **`PHercParis4`** | `z=11500`, `y=[4690,5210), x=[5890,6410)` | **`M3`** | **190** | **59.62%** | **8.37% (5)** | **0.0204** | **5.40 s / 802.6 MB** |
-| **`PHerc0125`** | `z=10500`, `y=[4090,4610), x=[4690,5210)` | `M0` | 324 | 29.47% | 43.09% (5) | 0.0681 | 5.26 s / 722.6 MB |
-| **`PHerc0125`** | `z=10500`, `y=[4090,4610), x=[4690,5210)` | **`M3`** | **138** | 28.25% | **14.31% (2)** | **0.0286** | **5.26 s / 722.6 MB** |
+| **`PHercParis4`** | `z=11500`, `y=[4690,5210), x=[5890,6410)` | `M0` | 368 | 48.61% | 19.85% (6) | 0.0310 | 5.42 s / 844.7 MB |
+| **`PHercParis4`** | `z=11500`, `y=[4690,5210), x=[5890,6410)` | **`M3`** | **190** | **59.62%** | **8.37% (5)** | **0.0204** | **5.42 s / 844.7 MB** |
+| **`PHerc0125`** | `z=10500`, `y=[4090,4610), x=[4690,5210)` | `M0` | 324 | **38.97%** | 25.37% (4) | 0.0681 | 6.04 s / 711.9 MB |
+| **`PHerc0125`** | `z=10500`, `y=[4090,4610), x=[4690,5210)` | **`M3`** | **138** | 28.25% | **14.31% (2)** | **0.0286** | **6.04 s / 711.9 MB** |
+
+> **Proxy, Gauge-Anchor & RMSE Disclosure (`unwrap_eval.py`, updated 2026-12-22):** Re-run after fixing a center-pixel gauge-anchor bias that previously evaluated `w_m0` at `w_m3`'s scalar `target_w` (previously overstating `M0` gap-jump as `23.43%` on `PHercParis4` and `43.09%` on `PHerc0125`). Both contours are now anchored at the identical interior sheet pixel (`PHercParis4`: `[382, 158]`; `PHerc0125`: `[273, 103]`). Note that `pair_rmse` for both `w_m0` and `w_m3` is still evaluated on `m3_pairs` (in-sample for `w_m3`), `gap_jump_fraction` uses the `lasagna` `cos < -0.35` trough proxy rather than raw CT intensity, and `_render_ct_texture_along_contour` snaps the contour `±1.5 vx` along local normals to maximize `surface_m7` at each Z slice. Treat these unwrap numbers as directional diagnostics, not held-out proofs.
 
 | `PHercParis4` Raw CT + Iso-Surface Fibers | `PHerc0125` (Grand Prize) Raw CT + Iso-Surface Fibers |
 |---|---|
@@ -113,19 +119,19 @@ All four sweeps ran end-to-end on CPU using normal-aligned 2D spatial grid seedi
 | **`PHerc0332` (`z=4500`, 3-slice 3D)** | **`PHerc0800` (`z=12000`)** |
 | ![PHerc0332 z4500](docs/figures/pherc0332_z4500_compare.png) | ![PHerc0800 z12000](docs/figures/pherc0800_z12000_compare.png) |
 
-> **Proxy & RMSE Disclosure (`unwrap_eval.py`):** In the single 520×520 crop per scroll above, `pair_rmse` for both `w_m0` and `w_m3` is evaluated on `m3_pairs` (in-sample for `w_m3`), `target_w` is chosen from `m3_pairs`, and `gap_jump_fraction` uses the `lasagna` `cos < -0.35` trough proxy rather than raw CT intensity. Treat these unwrap numbers as directional diagnostics, not held-out proofs.
+> **Note:** In the single 520×520 crop per scroll in Section 3 above, `PHerc0332` below ran strictly in 2D per slice (`z_bundle=false`).
 
 ### 5. Official `ScrollPrize/villa` `fit_spiral.py` A100 GPU Integration (`PHercParis4`, `z ∈ [15000, 16000)`)
 
 We executed a live 3-arm integration benchmark inside upstream `ScrollPrize/villa/spiral-fitting/fit_spiral.py` on an **NVIDIA A100 GPU** (`4,000` steps per arm, `0` non-finite gradient steps across all arms), holding out `relative_windings.json` (`2,189` GT pairs: `355` `dw=1`, `1,834` `dw ∈ [2, 10]`) completely outside `paris4_heldout.vcobj`:
 
-| Arm | Rays / Z Coverage | `total_loss` | `sym_dirichlet` | `shell_outer_err` | `rel_valid_frac` | Internal `rel_resid` (w) | `dens_valid_frac` | Internal `dens_resid` (w) | Held-Out `dw=1` MAE (`≤0.25w`) | Held-Out `dw∈[2,10]` MAE (`≤0.25w`) | Held-Out All MAE (`p95`) |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| **`arm_a_official_raw`** | `108,348` rays (**100% of Z**) | 7.014 | 4.687 | 1.076 | 20.0% | 0.1900 | 23.1% | 0.0828 | **0.3096** (51.6%) | **0.7474** (25.5%) | **0.6764** (1.873) |
-| **`arm_b_official_windcert`** | `1,933` rays (`7,374` crossings, 11 bands `z_stride=100`, `0` inward) | **5.730** | **3.800** | **0.988** | 36.1% | **0.0134** | 45.3% | **0.0107** | 0.3656 (42.5%) | 1.0125 (19.5%) | 0.9076 (2.633) |
-| **`arm_c_pure_windcert`** | `7,410` segs (`30,331` crossings, 11 slices `z_step=100`, `0` inward) | 6.036 | 3.919 | 1.033 | **58.6%** | 0.0353 | **57.1%** | 0.0320 | 0.3493 (44.2%) | 0.9500 (20.3%) | 0.8526 (2.415) |
+| Arm | Rays / Z Coverage | `total_loss` | `sym_dirichlet` | `dense_normals_loss` | `shell_outer_err` | `rel_valid_frac` | Internal `rel_resid` (w) | `dens_valid_frac` | Internal `dens_resid` (w) | Held-Out `dw=1` MAE (`≤0.25w`) | Held-Out `dw∈[2,10]` MAE (`≤0.25w`) | Held-Out All MAE (`p95`) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **`arm_a_official_raw`** | `108,348` rays (**100% of Z**) | 7.014 | 4.687 | **1.760** | 1.076 | 20.0% | 0.1900 | 23.1% | 0.0828 | **0.3096** (51.6%) | **0.7474** (25.5%) | **0.6764** (1.873) |
+| **`arm_b_official_windcert`** | `1,933` rays (`7,374` crossings, 11 bands `z_stride=100`, `0` inward) | **5.730** | **3.800** | 1.869 | **0.988** | 36.1% | **0.0134** | 45.3% | **0.0107** | 0.3656 (42.5%) | 1.0125 (19.5%) | 0.9076 (2.633) |
+| **`arm_c_pure_windcert`** | `7,410` segs (`30,331` crossings, 11 slices `z_step=100`, `0` inward) | 6.036 | 3.919 | 2.009 | 1.033 | **58.6%** | 0.0353 | **57.1%** | 0.0320 | 0.3493 (44.2%) | 0.9500 (20.3%) | 0.8526 (2.415) |
 
-> **Transparent Coverage-vs-Purity Note:** To keep CPU S3 streaming bounded during Colab execution, Arms B & C sampled only **11 thin Z-bands spaced 100 slices apart** (`z = 15000, 15100, …, 16000`), leaving 100-slice blind gaps where the largest held-out GT chains sit (`z = 15333.6`, `z = 15376.2`, `z = 15059.6`). Both `windcert` arms plug directly into `fit_spiral.py` without code changes, eliminate inward rays, cut `total_loss`, `sym_dirichlet` distortion, and outer-shell error, raise Villa's valid relative-pair fraction **1.8×–2.9×**, and lower internal winding residuals **5.4×–14.1×** — **but held-out ground-truth MAE worsened** (`dw=1`: `0.3096 → 0.3656 / 0.3493`; all pairs: `0.6764 → 0.9076 / 0.8526`). Whether sparse Z sampling explains the worse held-out MAE is an **untested hypothesis** that requires a matched dense-Z experiment (matching Arm A's 100% Z coverage) to verify, runnable via [`notebooks/fit_spiral_windcert_benchmark.ipynb`](notebooks/fit_spiral_windcert_benchmark.ipynb).
+> **Transparent Coverage-vs-Purity Note:** To keep CPU S3 streaming bounded during Colab execution, Arms B & C sampled only **11 thin Z-bands spaced 100 slices apart** (`z = 15000, 15100, …, 16000`), leaving 100-slice blind gaps where the largest held-out GT chains sit (`z = 15333.6`, `z = 15376.2`, `z = 15059.6`). Both `windcert` arms plug directly into `fit_spiral.py` without code changes, eliminate inward rays, cut `total_loss`, `sym_dirichlet` distortion, and outer-shell error, raise Villa's valid relative-pair fraction **1.8×–2.9×**, and lower internal winding residuals **5.4×–14.1×** — **but held-out ground-truth MAE worsened** (`dw=1`: `0.3096 → 0.3656 / 0.3493`; all pairs: `0.6764 → 0.9076 / 0.8526`) and **`dense_normals_loss` worsened** (`1.760 → 1.869 / 2.009`). Also note `abs_winding_loss == 0.0` across all 3 arms in the saved summary JSON. Whether sparse Z sampling explains the worse held-out MAE is an **untested hypothesis** that requires a matched dense-Z experiment (matching Arm A's 100% Z coverage) to verify, runnable via [`notebooks/fit_spiral_windcert_benchmark.ipynb`](notebooks/fit_spiral_windcert_benchmark.ipynb).
 
 ![Official Villa fit_spiral.py A100 3-arm benchmark](docs/figures/villa_fit_spiral_ab_compare.png)
 

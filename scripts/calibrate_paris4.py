@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from windcert.eval import ensure_phercparis4_gt
 from windcert.io import ScrollReader
 
 
@@ -48,8 +49,8 @@ def summarize_gt_chains(gt_path: Path) -> list[dict]:
 
 def main() -> None:
     root = Path(__file__).resolve().parents[1]
-    gt_path = root / "data" / "gt" / "PHercParis4" / "relative_windings.json"
-    umb_path = root / "data" / "gt" / "PHercParis4" / "umbilicus.json"
+    gt_dir = root / "data" / "gt" / "PHercParis4"
+    gt_path, umb_path, split_file = ensure_phercparis4_gt(gt_dir)
 
     chains = summarize_gt_chains(gt_path)
     z_means = np.array([c["z_mean"] for c in chains])
@@ -74,7 +75,6 @@ def main() -> None:
     print(f"TEST chains: {len(test_chains)} (pts={sum(len(c['pts_xyz']) for c in test_chains)}), z in [{min(c['z_mean'] for c in test_chains):.1f}, {max(c['z_mean'] for c in test_chains):.1f}]")
 
     # Save split metadata so eval.py uses the exact same frozen split
-    split_file = root / "data" / "gt" / "PHercParis4" / "split.json"
     split_file.write_text(
         json.dumps(
             {

@@ -20,6 +20,7 @@ import s3fs
 from .crossings import CrossingConfig, RayCrossings, _integrate_step_metrics, detect_crossings_on_ray
 from .eval import (
     ChordSpec,
+    ensure_phercparis4_gt,
     load_gt_chains,
     match_gt_to_segments,
     score_mode_on_chords,
@@ -358,6 +359,7 @@ def benchmark_vs_official_paris4(
     """Head-to-head benchmark on PHercParis4 held-out test chains + z=11500 unguided audit."""
     root = Path(__file__).resolve().parents[2]
     gt_dir = root / "data" / "gt" / "PHercParis4"
+    ensure_phercparis4_gt(gt_dir)
     official_cache = root / "data" / "cache" / "PHercParis4" / "official_winding_inference"
     download_official_paris4_store(official_cache)
 
@@ -569,8 +571,19 @@ def benchmark_vs_official_paris4(
     fig.savefig(fig_path, bbox_inches="tight")
     plt.close(fig)
 
-    # Load windcert generate test metrics for unified comparison
-    wc_test = json.loads((root / "outputs" / "phercparis4_ablation_test.json").read_text())
+    # Load windcert generate test metrics for unified comparison (optional on fresh clone)
+    wc_test_path = root / "outputs" / "phercparis4_ablation_test.json"
+    if wc_test_path.is_file():
+        wc_test = json.loads(wc_test_path.read_text())
+        wc_m3 = wc_test["modes"]["M3"]
+        wc_m0 = wc_test["modes"]["M0"]
+    else:
+        print(
+            f"Note: {wc_test_path} not found; run `python -m windcert.eval --scroll PHercParis4 --split test` to include M0/M3 comparison.",
+            flush=True,
+        )
+        wc_m3 = None
+        wc_m0 = None
     ru = resource.getrusage(resource.RUSAGE_SELF)
     out = {
         "official_store_total_rays": int(len(store.origin_zyx)),
@@ -579,8 +592,8 @@ def benchmark_vs_official_paris4(
         "held_out_test_comparison": {
             "official_raw": raw_metrics,
             "official_plus_windcert": cert_metrics,
-            "windcert_zero_gpu_M3": wc_test["modes"]["M3"],
-            "windcert_zero_gpu_M0": wc_test["modes"]["M0"],
+            "windcert_zero_gpu_M3": wc_m3,
+            "windcert_zero_gpu_M0": wc_m0,
             "audit_stats_matched_rays": audit_stats,
         },
         "unguided_slice_audit_z11500": {
@@ -590,6 +603,7 @@ def benchmark_vs_official_paris4(
         "peak_rss_mb": round(float(ru.ru_maxrss) / (1024.0 * 1024.0), 1),
     }
     out_path = root / "outputs" / "paris4_vs_official_winding_model.json"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(json.dumps(out, indent=2))
     return out
 

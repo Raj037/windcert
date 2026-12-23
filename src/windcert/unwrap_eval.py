@@ -366,11 +366,12 @@ def run_unwrap_eval(
         raise ValueError(f"Unsupported scroll for raw CT unwrapping: {scroll}")
 
     umb_local = root / "data" / "gt" / "PHercParis4" / "umbilicus.json"
+    use_local_umb = (scroll == "PHercParis4") and umb_local.is_file()
     reader = ScrollReader(
         scroll,
         cache_root=root / "data" / "cache",
-        local_umbilicus_path=umb_local if scroll == "PHercParis4" else None,
-        local_umbilicus_is_working_scale=(scroll == "PHercParis4"),
+        local_umbilicus_path=umb_local if use_local_umb else None,
+        local_umbilicus_is_working_scale=use_local_umb,
     )
 
     y0 = max(0, y_center - crop_half)
@@ -395,26 +396,29 @@ def run_unwrap_eval(
     w_m0 = solve_2d_winding_field(slab, z_mid, umb_yx, m0_pairs)
     w_m3 = solve_2d_winding_field(slab, z_mid, umb_yx, m3_pairs)
 
-    # Anchor target_w onto a real M3-certified sheet crossing near the interior of the crop
-    m3_sheet_ws: list[float] = []
+    # Anchor both w_m3 and w_m0 onto the exact same physical sheet pixel (eliminates center-pixel gauge bias)
+    m3_sheet_anchors: list[tuple[int, int, float]] = []
     for pa, pb, _ in m3_pairs:
         for p in (pa, pb):
             ly = int(round(float(p[0]) - y0))
             lx = int(round(float(p[1]) - x0))
             if 100 <= ly < (y1 - y0 - 100) and 100 <= lx < (x1 - x0 - 100):
-                m3_sheet_ws.append(float(w_m3[ly, lx]))
-    if m3_sheet_ws:
-        # Pick the sheet crossing whose iso-contour yields the longest M3 contour
-        med_w = float(np.median(m3_sheet_ws))
-        cands = sorted(m3_sheet_ws, key=lambda v: abs(v - med_w))[:5]
-        target_w = max(
+                m3_sheet_anchors.append((ly, lx, float(w_m3[ly, lx])))
+    if m3_sheet_anchors:
+        med_w = float(np.median([a[2] for a in m3_sheet_anchors]))
+        cands = sorted(m3_sheet_anchors, key=lambda a: abs(a[2] - med_w))[:5]
+        anchor_ly, anchor_lx, target_w_m3 = max(
             cands,
-            key=lambda w_val: len(_extract_longest_iso_contour(w_m3, w_val, slab)),
+            key=lambda a: len(_extract_longest_iso_contour(w_m3, a[2], slab)),
         )
+        target_w_m0 = float(w_m0[anchor_ly, anchor_lx])
+        anchor_local_yx: list[int] | None = [anchor_ly, anchor_lx]
     else:
-        target_w = float(np.median(w_m3[80:-80, 80:-80]))
-    c_m0 = _extract_longest_iso_contour(w_m0, target_w, slab)
-    c_m3 = _extract_longest_iso_contour(w_m3, target_w, slab)
+        target_w_m3 = float(np.median(w_m3[80:-80, 80:-80]))
+        target_w_m0 = float(np.median(w_m0[80:-80, 80:-80]))
+        anchor_local_yx = None
+    c_m0 = _extract_longest_iso_contour(w_m0, target_w_m0, slab)
+    c_m3 = _extract_longest_iso_contour(w_m3, target_w_m3, slab)
 
     m0_eval = _evaluate_iso_contour(slab, z_mid, c_m0, m3_pairs, w_m0)
     m3_eval = _evaluate_iso_contour(slab, z_mid, c_m3, m3_pairs, w_m3)
@@ -430,10 +434,10 @@ def run_unwrap_eval(
 
     fig, axes = plt.subplots(2, 2, figsize=(13.5, 9.5), dpi=160, constrained_layout=True)
 
-    for col, (title, contour, eval_d, col_c) in enumerate(
+    for col, (title, contour, eval_d, col_c, tw_val) in enumerate(
         (
-            (f"{scroll} (z={z_mid}) — M0 Guided Iso-Winding", c_m0, m0_eval, "#ef476f"),
-            (f"{scroll} (z={z_mid}) — M3 WindCert Iso-Winding", c_m3, m3_eval, "#06d6a0"),
+            (f"{scroll} (z={z_mid}) — M0 Guided Iso-Winding", c_m0, m0_eval, "#ef476f", target_w_m0),
+            (f"{scroll} (z={z_mid}) — M3 WindCert Iso-Winding", c_m3, m3_eval, "#06d6a0", target_w_m3),
         )
     ):
         ax = axes[0, col]
@@ -448,7 +452,7 @@ def run_unwrap_eval(
             alpha=0.55,
         )
         if len(contour):
-            ax.plot(contour[:, 1], contour[:, 0], "-", color=col_c, linewidth=2.2, label=f"Iso-w={target_w:.2f}")
+            ax.plot(contour[:, 1], contour[:, 0], "-", color=col_c, linewidth=2.2, label=f"Iso-w={tw_val:.2f}")
         ax.set_title(
             f"{title}\nHit={eval_d['surface_hit_rate']*100:.1f}% | GapJump={eval_d['gap_jump_fraction']*100:.1f}% | PairRMSE={eval_d['pair_rmse']:.3f}",
             fontsize=10,
@@ -482,6 +486,9 @@ def run_unwrap_eval(
         "crop_yx": [y0, y1, x0, x1],
         "m0_pairs": len(m0_pairs),
         "m3_pairs": len(m3_pairs),
+        "anchor_local_yx": anchor_local_yx,
+        "target_w_m0": round(target_w_m0, 6),
+        "target_w_m3": round(target_w_m3, 6),
         "m0_iso_eval": m0_eval,
         "m3_iso_eval": m3_eval,
         "figure": str(fig_path),
@@ -489,6 +496,7 @@ def run_unwrap_eval(
         "peak_rss_mb": round(float(ru.ru_maxrss) / (1024.0 * 1024.0), 1),
     }
     out_json = root / "outputs" / f"unwrap_{scroll.lower()}.json"
+    out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(out, indent=2))
     return out
 

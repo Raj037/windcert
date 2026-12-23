@@ -199,3 +199,31 @@ def test_print_summary_table_handles_unscored_none_metrics(capsys) -> None:
     print_summary_table(summary)
     out = capsys.readouterr().out
     assert "N/A" in out
+
+
+def test_score_mode_on_chords_catches_reversed_winding_sign() -> None:
+    from windcert.eval import ChordSpec, score_mode_on_chords
+
+    chord = ChordSpec(
+        "1",
+        "c1",
+        np.array([[50.0, 100.0, 130.0], [50.0, 100.0, 140.0], [50.0, 100.0, 150.0]]),
+        np.array([0.0, 1.0, 2.0]),
+    )
+    rev_pts = np.array([[50.0, 100.0, 150.0], [50.0, 100.0, 140.0], [50.0, 100.0, 130.0]])
+    rev_seg = CertifiedSegment(
+        ray_id=0,
+        origin_zyx=rev_pts[0],
+        unit_dir_zyx=np.array([0.0, 0.0, -1.0]),
+        t_crossings=np.array([0.0, 10.0, 20.0]),
+        pts_zyx=rev_pts,
+        step_support_zero=np.ones(2, dtype=np.int32),
+        step_support_conflict=np.zeros(2, dtype=np.int32),
+        confidence=np.ones(2, dtype=np.float32),
+    )
+    sc = score_mode_on_chords([(chord, [rev_seg])])
+    assert sc["consecutive_dw1"]["exact_acc"] == 0.0
+    assert sc["consecutive_dw1"]["sign_error_rate"] == 1.0
+    assert sc["multi_wrap_dw2_10"]["exact_acc"] == 0.0
+    assert sc["multi_wrap_dw2_10"]["sign_error_rate"] == 1.0
+    assert sc["segment_purity"]["exact_segment_rate"] == 0.0
